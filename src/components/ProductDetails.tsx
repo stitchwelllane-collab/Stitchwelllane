@@ -18,7 +18,7 @@ import { useShop } from '../context/ShopContext';
 import { ProductCard } from './ProductCard';
 import { PINCODE_DELIVERY_DATA } from '../data/initialProducts';
 import { BRAND_CONFIG } from '../data/brandConfig';
-import { gstRateForPrice } from '../data/tax';
+import { getEffectiveGstRate } from '../data/tax';
 import { getCategoryLabel } from '../data/categories';
 
 export const ProductDetails: React.FC = () => {
@@ -328,7 +328,7 @@ export const ProductDetails: React.FC = () => {
               )}
             </div>
             <p className="text-[11px] text-[#736E66] mt-1">
-              + {gstRateForPrice(product.price)}% GST extra. Free shipping on orders above ₹1,499.
+              + {getEffectiveGstRate(product.price, product.gstRatePercent)}% GST extra. Free shipping on orders above ₹1,499.
             </p>
           </div>
 

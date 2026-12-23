@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { calculateOrderSummary, FREE_SHIPPING_THRESHOLD, gstRateForPrice } from '../data/tax';
+import { calculateOrderSummary, FREE_SHIPPING_THRESHOLD, getEffectiveGstRate } from '../data/tax';
 import { X, Trash2, ShoppingBag, ArrowRight, Tag, Check, Truck } from 'lucide-react';
 import { useShop } from '../context/ShopContext';
 
@@ -29,7 +29,11 @@ export const CartDrawer: React.FC = () => {
   const progressPercent = Math.min(100, Math.round((cartSubtotal / FREE_SHIPPING_THRESHOLD) * 100));
 
   const summary = calculateOrderSummary(
-    cart.map((it) => ({ price: it.product.price, quantity: it.quantity })),
+    cart.map((it) => ({
+      price: it.product.price,
+      quantity: it.quantity,
+      gstRatePercent: it.product.gstRatePercent,
+    })),
     discountAmount,
     'standard'
   );
@@ -173,7 +177,7 @@ export const CartDrawer: React.FC = () => {
                           </span>
                         )}
                         <span className="text-[10px] text-[#736E66]">
-                          + {gstRateForPrice(item.product.price)}% GST extra
+                          + {getEffectiveGstRate(item.product.price, item.product.gstRatePercent)}% GST extra
                         </span>
                       </div>
                     </div>

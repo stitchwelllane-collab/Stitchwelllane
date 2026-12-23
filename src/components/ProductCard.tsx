@@ -2,7 +2,7 @@ import React, { useState } from 'react';
 import { Heart, Eye, ShoppingBag, Star, Check } from 'lucide-react';
 import { Product } from '../types';
 import { useShop } from '../context/ShopContext';
-import { gstRateForPrice } from '../data/tax';
+import { getEffectiveGstRate } from '../data/tax';
 import { getCategoryLabel } from '../data/categories';
 
 interface ProductCardProps {
@@ -188,7 +188,7 @@ export const ProductCard: React.FC<ProductCardProps> = ({ product }) => {
             )}
           </div>
           <span className="text-[11px] text-[#736E66] mt-0.5">
-            + {gstRateForPrice(product.price)}% GST extra
+            + {getEffectiveGstRate(product.price, product.gstRatePercent)}% GST extra
           </span>
 
           {/* Colors */}

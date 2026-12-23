@@ -874,6 +874,7 @@ function calculateOrderTotals(
       lowRate: bs.defaultGstRateLow,
       highRate: bs.defaultGstRateHigh,
       threshold: bs.gstThreshold,
+      pricesIncludeGst: Boolean(bs.pricesIncludeGst),
     }
   );
 

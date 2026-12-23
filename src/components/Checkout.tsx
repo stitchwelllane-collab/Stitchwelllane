@@ -117,11 +117,16 @@ export const Checkout: React.FC = () => {
     }
   };
 
-  // Calculations (shared ex-GST calculation helper)
+  // Calculations (shared GST calculation helper — preserves product-level gstRatePercent & state split)
   const summary = calculateOrderSummary(
-    cart.map((it) => ({ price: it.product.price, quantity: it.quantity })),
+    cart.map((it) => ({
+      price: it.product.price,
+      quantity: it.quantity,
+      gstRatePercent: it.product.gstRatePercent,
+    })),
     discountAmount,
-    deliveryMethod
+    deliveryMethod,
+    { sellerState: BRAND_CONFIG.seller.stateName || 'Gujarat', buyerState: state }
   );
   const standardShippingFee = summary.isFreeStandard ? 0 : STANDARD_SHIPPING_FEE;
   const shippingFee = summary.shippingFee;
@@ -182,11 +187,16 @@ export const Checkout: React.FC = () => {
         }
         const validatedDiscount = Math.max(0, Math.min(Number(couponData.discountAmount) || 0, cartSubtotal));
         syncValidatedCoupon(couponData.coupon, validatedDiscount);
-        // Recompute using shared production slab-based GST helper (never flat 5%)
+        // Recompute using shared production GST helper (product-level rates + ₹2,500 garment slab)
         const refreshedSummary = calculateOrderSummary(
-          cart.map((it) => ({ price: it.product.price, quantity: it.quantity })),
+          cart.map((it) => ({
+            price: it.product.price,
+            quantity: it.quantity,
+            gstRatePercent: it.product.gstRatePercent,
+          })),
           validatedDiscount,
-          deliveryMethod
+          deliveryMethod,
+          { sellerState: BRAND_CONFIG.seller.stateName || 'Gujarat', buyerState: state }
         );
         effectiveTotal = refreshedSummary.total;
       } catch {
@@ -1171,9 +1181,27 @@ export const Checkout: React.FC = () => {
                 </span>
               </div>
 
-              <div className="flex justify-between">
-                <span>GST ({summary.taxRateLabel})</span>
-                <span className="tabular-nums">₹{taxes.toLocaleString('en-IN')}</span>
+              <div className="space-y-1">
+                <div className="flex justify-between">
+                  <span>{summary.taxInclusive ? 'Incl. GST' : 'GST'} ({summary.taxRateLabel})</span>
+                  <span className="tabular-nums">₹{taxes.toLocaleString('en-IN')}</span>
+                </div>
+                {summary.isIntraState === true && taxes > 0 && (
+                  <div className="flex justify-between text-[10px] text-[#736E66] pl-2">
+                    <span>
+                      CGST ({summary.taxRates.map((r) => `${r / 2}%`).join(' + ')}) + SGST ({summary.taxRates.map((r) => `${r / 2}%`).join(' + ')})
+                    </span>
+                    <span className="tabular-nums">
+                      ₹{(summary.cgst ?? 0).toLocaleString('en-IN')} + ₹{(summary.sgst ?? 0).toLocaleString('en-IN')}
+                    </span>
+                  </div>
+                )}
+                {summary.isIntraState === false && taxes > 0 && (
+                  <div className="flex justify-between text-[10px] text-[#736E66] pl-2">
+                    <span>IGST ({summary.taxRateLabel}) · Inter-State</span>
+                    <span className="tabular-nums">₹{(summary.igst ?? taxes).toLocaleString('en-IN')}</span>
+                  </div>
+                )}
               </div>
 
               <div className="flex justify-between text-base font-bold text-[#181818] pt-3 border-t border-[#E8E2D6]">

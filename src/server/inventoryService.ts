@@ -11,7 +11,7 @@ import {
   StockMovementType,
   Supplier,
 } from '../types.ts';
-import { gstRateForPrice } from '../data/tax.ts';
+import { getEffectiveGstRate } from '../data/tax.ts';
 
 export interface InventoryStoreLike {
   products: Product[];
@@ -91,9 +91,9 @@ export function computeNetUnitProfitBreakdown(
   sellingPrice: number,
   avgCostPerUnit: number,
   settings: ProfitSettings,
-  options?: { gstInclusive?: boolean }
+  options?: { gstInclusive?: boolean; gstRatePercent?: number }
 ): NetUnitProfitBreakdown {
-  const gstRatePercent = gstRateForPrice(sellingPrice);
+  const gstRatePercent = getEffectiveGstRate(sellingPrice, options?.gstRatePercent);
   const taxInclusiveMode = Boolean(options?.gstInclusive);
 
   const taxableValue = taxInclusiveMode
@@ -412,7 +412,7 @@ export function createPurchaseBatch(
     totalLandedCost,
     landedCostPerUnit,
     sellingPriceSnapshot: product.price,
-    gstRate: gstRateForPrice(product.price),
+    gstRate: getEffectiveGstRate(product.price, product.gstRatePercent),
     sizeBreakdown: sizeSum > 0 ? input.sizeBreakdown!.filter((s) => (Number(s.stock) || 0) > 0) : undefined,
     notes: input.notes?.trim() || undefined,
     createdAt: nowIso,
@@ -829,7 +829,7 @@ export function buildProductFinderResults(
   for (const product of store.products) {
     const productCode = normalizeSku(product.sku);
     const barcodeValue = normalizeSku(product.barcode || product.sku);
-    const gstRate = gstRateForPrice(product.price);
+    const gstRate = getEffectiveGstRate(product.price, product.gstRatePercent);
     const availableStock = totalProductStock(product);
 
     const allBatches = store
@@ -1320,7 +1320,7 @@ export function buildReportsBundle(
       const qty = Math.max(0, Number(item.quantity) || 0);
       if (!qty) continue;
       const discountedGross = item.unitPrice * qty * orderFactor;
-      const itemGstRate = gstRateForPrice(item.unitPrice);
+      const itemGstRate = getEffectiveGstRate(item.unitPrice, matchedProduct?.gstRatePercent);
       const taxableLine = order.taxInclusive
         ? discountedGross / (1 + itemGstRate / 100)
         : discountedGross;
@@ -1396,7 +1396,7 @@ export function buildReportsBundle(
       netProfitPerUnit: netBreakdown ? netBreakdown.netProfitPerUnit : null,
       netMarginPercent: netBreakdown ? netBreakdown.netMarginPercent : null,
       netProfitSold,
-      gstRatePercent: gstRateForPrice(r.product.price),
+      gstRatePercent: getEffectiveGstRate(r.product.price, r.product.gstRatePercent),
       taxableValuePerUnit: Math.round((netBreakdown?.taxableValue ?? r.product.price) * 100) / 100,
       unitsSold: r.soldQuantity,
       salesRevenue: r.totalSalesRevenue,

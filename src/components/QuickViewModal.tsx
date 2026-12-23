@@ -1,7 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { X, Star, ShoppingBag, ArrowRight, Check } from 'lucide-react';
 import { useShop } from '../context/ShopContext';
-import { gstRateForPrice } from '../data/tax';
+import { getEffectiveGstRate } from '../data/tax';
 
 export const QuickViewModal: React.FC = () => {
   const { quickViewProduct, setQuickViewProduct, addToCart, navigate } = useShop();
@@ -127,7 +127,7 @@ export const QuickViewModal: React.FC = () => {
                 )}
               </div>
               <p className="text-[11px] text-[#736E66] mt-0.5">
-                + {gstRateForPrice(quickViewProduct.price)}% GST extra
+                + {getEffectiveGstRate(quickViewProduct.price, quickViewProduct.gstRatePercent)}% GST extra
               </p>
             </div>
 
