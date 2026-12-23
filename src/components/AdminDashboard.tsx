@@ -3579,7 +3579,15 @@ export const AdminDashboard: React.FC = () => {
                           </span>
                         </div>
                         <p className="text-xs text-[#524E47] mt-3">{c.description}</p>
-                        <div className="mt-3 space-y-1 text-[11px] text-[#666056] bg-[#FAF8F5] border border-[#F0ECE1] rounded-lg p-2.5">
+                        <div className="mt-3 space-y-1.5 text-[11px] text-[#666056] bg-[#FAF8F5] border border-[#F0ECE1] rounded-lg p-2.5">
+                          <div className="flex items-center justify-between gap-2">
+                            <span className="text-[#736E66]">Discount:</span>
+                            <span className="font-semibold text-[#181818] text-right">
+                              {c.discountType === 'percentage'
+                                ? `${c.discountValue}% off`
+                                : `₹${Number(c.discountValue).toLocaleString('en-IN')} off`}
+                            </span>
+                          </div>
                           <div className="flex items-center justify-between gap-2">
                             <span className="text-[#736E66]">Start:</span>
                             <span className="font-medium text-[#181818] text-right">
@@ -4090,7 +4098,7 @@ export const AdminDashboard: React.FC = () => {
                     setCouponStartDate(e.target.value);
                     setCouponFormError('');
                   }}
-                  className="w-full px-3.5 py-2 border border-[#D5CBB9] rounded-lg bg-white font-mono text-xs"
+                  className="w-full min-h-[42px] sm:min-h-[38px] px-3.5 py-2 border border-[#D5CBB9] rounded-lg bg-white font-mono text-sm sm:text-xs [color-scheme:light]"
                 />
               </div>
 
@@ -4108,7 +4116,7 @@ export const AdminDashboard: React.FC = () => {
                     setCouponExpiryDate(e.target.value);
                     setCouponFormError('');
                   }}
-                  className="w-full px-3.5 py-2 border border-[#D5CBB9] rounded-lg bg-white font-mono text-xs"
+                  className="w-full min-h-[42px] sm:min-h-[38px] px-3.5 py-2 border border-[#D5CBB9] rounded-lg bg-white font-mono text-sm sm:text-xs [color-scheme:light]"
                 />
                 <p className="mt-1 text-[10px] text-[#736E66]">
                   All times use Indian Standard Time (Asia/Kolkata). Status updates automatically.
