@@ -1,6 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { X, Star, ShoppingBag, ArrowRight, Check } from 'lucide-react';
 import { useShop } from '../context/ShopContext';
+import { gstRateForPrice } from '../data/tax';
 
 export const QuickViewModal: React.FC = () => {
   const { quickViewProduct, setQuickViewProduct, addToCart, navigate } = useShop();
@@ -99,35 +100,40 @@ export const QuickViewModal: React.FC = () => {
                   <Star
                     key={i}
                     className={`w-3.5 h-3.5 ${
-                      i < Math.floor(quickViewProduct.rating) ? 'fill-current' : 'text-slate-300'
+                      quickViewProduct.reviewCount > 0 && i < Math.floor(quickViewProduct.rating) ? 'fill-current' : 'text-slate-300'
                     }`}
                   />
                 ))}
               </div>
-              <span className="font-semibold tabular-nums">{quickViewProduct.rating}</span>
-              <span className="text-[#888073]">({quickViewProduct.reviewCount} customer reviews)</span>
+              {quickViewProduct.reviewCount > 0 && <span className="font-semibold tabular-nums">{quickViewProduct.rating}</span>}
+              <span className="text-[#888073]">{quickViewProduct.reviewCount > 0 ? `(${quickViewProduct.reviewCount} customer review${quickViewProduct.reviewCount === 1 ? '' : 's'})` : '(No reviews yet)'}</span>
             </div>
 
             {/* Price */}
-            <div className="flex items-baseline gap-2 mt-3 pb-3 border-b border-[#E8E2D6]">
-              <span className="text-2xl font-bold text-[#181818] tabular-nums">
-                ₹{quickViewProduct.price.toLocaleString('en-IN')}
-              </span>
-              {quickViewProduct.originalPrice > quickViewProduct.price && (
-                <>
-                  <span className="text-sm text-[#948D81] line-through tabular-nums">
-                    ₹{quickViewProduct.originalPrice.toLocaleString('en-IN')}
-                  </span>
-                  <span className="text-xs font-semibold text-[#B85338]">
-                    Save {quickViewProduct.discountPercent}%
-                  </span>
-                </>
-              )}
+            <div className="mt-3 pb-3 border-b border-[#E8E2D6]">
+              <div className="flex items-baseline gap-2">
+                <span className="text-2xl font-bold text-[#181818] tabular-nums">
+                  ₹{quickViewProduct.price.toLocaleString('en-IN')}
+                </span>
+                {quickViewProduct.originalPrice > quickViewProduct.price && (
+                  <>
+                    <span className="text-sm text-[#948D81] line-through tabular-nums">
+                      ₹{quickViewProduct.originalPrice.toLocaleString('en-IN')}
+                    </span>
+                    <span className="text-xs font-semibold text-[#B85338]">
+                      Save {quickViewProduct.discountPercent}%
+                    </span>
+                  </>
+                )}
+              </div>
+              <p className="text-[11px] text-[#736E66] mt-0.5">
+                + {gstRateForPrice(quickViewProduct.price)}% GST extra
+              </p>
             </div>
 
-            {/* Description */}
-            <p className="text-xs text-[#524E47] mt-3 leading-relaxed line-clamp-3">
-              {quickViewProduct.description}
+            {/* Description / Summary */}
+            <p className="text-xs text-[#524E47] mt-3 leading-relaxed">
+              {quickViewProduct.shortSummary || quickViewProduct.description}
             </p>
 
             {/* Colors */}

@@ -1,7 +1,14 @@
 import React, { useState, useMemo } from 'react';
-import { Filter, SlidersHorizontal, ArrowUpDown, X, Check, RotateCcw } from 'lucide-react';
+import { Filter, SlidersHorizontal, ArrowUpDown, X, Check, RotateCcw, Search } from 'lucide-react';
 import { useShop } from '../context/ShopContext';
 import { ProductCard } from './ProductCard';
+import {
+  getCategoryLabel,
+  getShopSidebarCategories,
+  productMatchesCategory,
+  productMatchesSearchQuery,
+  WOMEN_ONLY_NEW_CATEGORY_KEYS,
+} from '../data/categories';
 
 export const ProductListing: React.FC = () => {
   const { products, shopFilters, setShopFilters } = useShop();
@@ -13,6 +20,7 @@ export const ProductListing: React.FC = () => {
   const [selectedGender, setSelectedGender] = useState<string>(shopFilters.gender || 'all');
   const [selectedCategory, setSelectedCategory] = useState<string>(shopFilters.category || 'all');
   const [selectedOccasion, setSelectedOccasion] = useState<string>(shopFilters.occasion || 'all');
+  const [searchTerm, setSearchTerm] = useState<string>(shopFilters.searchQuery || '');
   const [selectedSize, setSelectedSize] = useState<string>('all');
   const [selectedMaterial, setSelectedMaterial] = useState<string>('all');
   const [minPrice, setMinPrice] = useState<number>(0);
@@ -21,13 +29,53 @@ export const ProductListing: React.FC = () => {
   const [minRating, setMinRating] = useState<number>(0);
   const [sortBy, setSortBy] = useState<string>(shopFilters.sort || 'featured');
 
-  // Sync when parent shopFilters change (e.g. from nav clicks)
+  // Sync when parent shopFilters change (e.g. from nav clicks or browser back/forward)
   React.useEffect(() => {
-    if (shopFilters.gender !== undefined) setSelectedGender(shopFilters.gender);
-    if (shopFilters.category !== undefined) setSelectedCategory(shopFilters.category);
-    if (shopFilters.occasion !== undefined) setSelectedOccasion(shopFilters.occasion);
-    if (shopFilters.sort !== undefined) setSortBy(shopFilters.sort);
+    const nextGender = shopFilters.gender ?? 'all';
+    const rawCat = shopFilters.category ?? 'all';
+    const nextCat =
+      nextGender === 'men' && WOMEN_ONLY_NEW_CATEGORY_KEYS.has(rawCat) ? 'all' : rawCat;
+    setSelectedGender(nextGender);
+    setSelectedCategory(nextCat);
+    setSelectedOccasion(shopFilters.occasion ?? 'all');
+    setSearchTerm(shopFilters.searchQuery ?? '');
+    setSortBy(shopFilters.sort ?? 'featured');
   }, [shopFilters]);
+
+  const handleGenderChange = (nextGender: string) => {
+    const nextCategory =
+      nextGender === 'men' && WOMEN_ONLY_NEW_CATEGORY_KEYS.has(selectedCategory)
+        ? 'all'
+        : selectedCategory;
+    setSelectedGender(nextGender);
+    setSelectedCategory(nextCategory);
+    setShopFilters((prev) => ({
+      ...prev,
+      gender: nextGender,
+      category: nextCategory,
+    }));
+  };
+
+  const handleCategoryChange = (nextCategory: string) => {
+    setSelectedCategory(nextCategory);
+    setShopFilters((prev) => ({
+      ...prev,
+      category: nextCategory,
+    }));
+  };
+
+  const handleSortChange = (nextSort: string) => {
+    setSortBy(nextSort);
+    setShopFilters((prev) => ({
+      ...prev,
+      sort: nextSort as typeof prev.sort,
+    }));
+  };
+
+  const sidebarCategories = useMemo(
+    () => getShopSidebarCategories(selectedGender),
+    [selectedGender]
+  );
 
   // Derived filter options
   const materials = useMemo(() => {
@@ -38,7 +86,13 @@ export const ProductListing: React.FC = () => {
     return Array.from(set);
   }, [products]);
 
-  const allSizes = ['XS', 'S', 'M', 'L', 'XL', 'XXL', '30', '32', '34', '36', '38 (S)', '40 (M)', '42 (L)'];
+  const allSizes = useMemo(() => {
+    const set = new Set<string>();
+    products.forEach((p) => {
+      p.sizes.forEach((s) => set.add(s.size));
+    });
+    return Array.from(set);
+  }, [products]);
 
   // Filter pipeline
   const filteredProducts = useMemo(() => {
@@ -49,8 +103,11 @@ export const ProductListing: React.FC = () => {
         if (selectedGender === 'women' && p.gender !== 'women' && p.gender !== 'unisex') return false;
       }
 
-      // Category filter
-      if (selectedCategory !== 'all' && p.category !== selectedCategory) return false;
+      // Category filter (supports primary + additional assigned categories)
+      if (!productMatchesCategory(p, selectedCategory)) return false;
+
+      // Search filter (matches name, SKU, assigned categories, and similar category keywords)
+      if (searchTerm.trim() && !productMatchesSearchQuery(p, searchTerm)) return false;
 
       // Occasion filter
       if (selectedOccasion !== 'all' && p.occasion !== selectedOccasion) return false;
@@ -94,6 +151,7 @@ export const ProductListing: React.FC = () => {
     inStockOnly,
     minRating,
     shopFilters,
+    searchTerm,
   ]);
 
   // Sort pipeline
@@ -120,6 +178,7 @@ export const ProductListing: React.FC = () => {
     setSelectedGender('all');
     setSelectedCategory('all');
     setSelectedOccasion('all');
+    setSearchTerm('');
     setSelectedSize('all');
     setSelectedMaterial('all');
     setMinPrice(0);
@@ -127,18 +186,21 @@ export const ProductListing: React.FC = () => {
     setInStockOnly(false);
     setMinRating(0);
     setSortBy('featured');
-    setShopFilters({ category: 'all', gender: 'all', occasion: 'all' });
+    setShopFilters({ category: 'all', gender: 'all', occasion: 'all', searchQuery: '', sort: 'featured', isBestSeller: false, isNewArrival: false });
   };
 
   // Title generator
   const getPageTitle = () => {
     if (shopFilters.isBestSeller) return 'Best Sellers Collection';
     if (shopFilters.isNewArrival) return 'New Arrivals 2026';
+    if (selectedCategory !== 'all') {
+      const catLabel = getCategoryLabel(selectedCategory);
+      if (selectedGender === 'men') return `Men's ${catLabel}`;
+      if (selectedGender === 'women') return `Women's ${catLabel}`;
+      return catLabel;
+    }
     if (selectedGender === 'men') return "Men's Collection";
     if (selectedGender === 'women') return "Women's Collection";
-    if (selectedCategory !== 'all') {
-      return selectedCategory.charAt(0).toUpperCase() + selectedCategory.slice(1);
-    }
     return 'Complete Wardrobe';
   };
 
@@ -164,8 +226,37 @@ export const ProductListing: React.FC = () => {
             </p>
           </div>
 
-          {/* Controls: Filter Drawer Toggle & Sort */}
-          <div className="flex items-center gap-3">
+          {/* Controls: Search, Filter Drawer Toggle & Sort */}
+          <div className="flex flex-wrap items-center gap-2.5">
+            <div className="relative flex-1 sm:flex-initial">
+              <Search className="w-3.5 h-3.5 text-[#666056] absolute left-2.5 top-1/2 -translate-y-1/2" />
+              <input
+                type="text"
+                value={searchTerm}
+                onChange={(e) => {
+                  const val = e.target.value;
+                  setSearchTerm(val);
+                  setShopFilters((prev) => ({ ...prev, searchQuery: val }));
+                }}
+                placeholder="Search kurti, sharara, gown, cord set..."
+                aria-label="Search products or similar categories"
+                className="w-full sm:w-64 pl-8 pr-7 py-1.5 bg-white border border-[#D5CBB9] rounded text-xs text-[#181818] placeholder-[#888073] focus:outline-none focus:border-[#3D4E41]"
+              />
+              {searchTerm && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setSearchTerm('');
+                    setShopFilters((prev) => ({ ...prev, searchQuery: '' }));
+                  }}
+                  aria-label="Clear search"
+                  className="absolute right-2 top-1/2 -translate-y-1/2 text-[#888073] hover:text-[#181818]"
+                >
+                  <X className="w-3 h-3" />
+                </button>
+              )}
+            </div>
+
             <button
               onClick={() => setMobileFilterOpen(!mobileFilterOpen)}
               className="lg:hidden px-3.5 py-2 bg-white border border-[#D5CBB9] rounded text-xs font-semibold text-[#181818] flex items-center gap-2 hover:bg-[#F3EFE8]"
@@ -182,7 +273,7 @@ export const ProductListing: React.FC = () => {
               <select
                 id="sort-select"
                 value={sortBy}
-                onChange={(e) => setSortBy(e.target.value)}
+                onChange={(e) => handleSortChange(e.target.value)}
                 className="bg-transparent font-medium focus:outline-none cursor-pointer"
               >
                 <option value="featured">Featured Picks</option>
@@ -243,7 +334,7 @@ export const ProductListing: React.FC = () => {
                     type="radio"
                     name="gender"
                     checked={selectedGender === g}
-                    onChange={() => setSelectedGender(g)}
+                    onChange={() => handleGenderChange(g)}
                     className="accent-[#3D4E41]"
                   />
                   <span className="capitalize">{g === 'all' ? 'All Genders' : g}</span>
@@ -259,20 +350,15 @@ export const ProductListing: React.FC = () => {
             </h4>
             <div className="space-y-1.5 text-xs text-[#524E47]">
               {[
-                { id: 'all', label: 'All Categories' },
-                { id: 'shirts', label: 'Shirts & Overshirts' },
-                { id: 'trousers', label: 'Trousers & Pants' },
-                { id: 'dresses', label: 'Dresses & Midi' },
-                { id: 'ethnic', label: 'Ethnic & Festive Kurtas' },
-                { id: 'tshirts', label: 'Supima T-Shirts' },
-                { id: 'jackets', label: 'Blazers & Outerwear' },
+                { key: 'all', label: 'All Categories' },
+                ...sidebarCategories,
               ].map((c) => (
-                <label key={c.id} className="flex items-center gap-2 cursor-pointer hover:text-[#181818]">
+                <label key={c.key} className="flex items-center gap-2 cursor-pointer hover:text-[#181818]">
                   <input
                     type="radio"
                     name="category"
-                    checked={selectedCategory === c.id}
-                    onChange={() => setSelectedCategory(c.id)}
+                    checked={selectedCategory === c.key}
+                    onChange={() => handleCategoryChange(c.key)}
                     className="accent-[#3D4E41]"
                   />
                   <span>{c.label}</span>
@@ -445,10 +531,12 @@ export const ProductListing: React.FC = () => {
           ) : (
             <div className="py-20 text-center bg-white rounded-lg border border-[#E8E2D6] p-8">
               <h3 className="text-xl font-editorial font-bold text-[#181818]">
-                No garments matched your criteria
+                {selectedCategory !== 'all' ? 'New styles arriving soon' : 'No garments matched your criteria'}
               </h3>
               <p className="text-xs text-[#666056] mt-2 max-w-md mx-auto">
-                Try widening your price range, clearing specific size selections, or resetting filters to browse our full atelier collection.
+                {selectedCategory !== 'all'
+                  ? `Fresh ${getCategoryLabel(selectedCategory)} designs are arriving soon. Check back shortly or reset filters to browse our full atelier collection.`
+                  : 'Try widening your price range, clearing specific size selections, or resetting filters to browse our full atelier collection.'}
               </p>
               <button
                 onClick={resetFilters}

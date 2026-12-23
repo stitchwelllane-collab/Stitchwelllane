@@ -20,7 +20,15 @@ export const Header: React.FC = () => {
 
   const handleNavClick = (route: any, filterUpdates?: Record<string, any>) => {
     if (filterUpdates) {
-      setShopFilters((prev) => ({ ...prev, ...filterUpdates }));
+      setShopFilters({
+        category: 'all',
+        gender: 'all',
+        occasion: 'all',
+        sort: 'featured',
+        isBestSeller: false,
+        isNewArrival: false,
+        ...filterUpdates,
+      });
     }
     navigate(route);
     setMobileMenuOpen(false);
@@ -29,14 +37,25 @@ export const Header: React.FC = () => {
 
   return (
     <header className="sticky top-0 z-30 bg-[#FAF8F5]/95 backdrop-blur-md border-b border-[#E8E2D6] transition-all">
-      <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 h-20 flex items-center justify-between gap-8">
-        {/* Zone 1: Brand Wordmark */}
-        <div onClick={() => handleNavClick('home')}>
+      <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 h-20 sm:h-22 flex items-center justify-between gap-2 sm:gap-4 lg:gap-6">
+        {/* Zone 1: Official Brand Logo with Stitchwelllane & SL */}
+        <div
+          onClick={() => handleNavClick('home')}
+          className="flex items-center shrink-0 cursor-pointer py-1"
+          role="button"
+          tabIndex={0}
+          aria-label="Stitchwelllane SL Clothing Home"
+          onKeyDown={(e) => {
+            if (e.key === 'Enter' || e.key === ' ') {
+              handleNavClick('home');
+            }
+          }}
+        >
           <BrandLogo />
         </div>
 
         {/* Zone 2: Navigation Links (Single-line, whitespace-nowrap, hover subtle underlines) */}
-        <nav className="hidden lg:flex items-center gap-7 text-sm font-medium text-[#2C2B29]">
+        <nav className="hidden lg:flex items-center gap-4 xl:gap-6 text-xs xl:text-sm font-medium text-[#2C2B29]">
           <button
             onClick={() => handleNavClick('home')}
             className={`whitespace-nowrap transition-colors hover:text-[#181818] py-1 ${
@@ -126,6 +145,70 @@ export const Header: React.FC = () => {
                     <ul className="space-y-2 text-xs">
                       <li>
                         <button
+                          onClick={() => handleNavClick('shop', { gender: 'women', category: 'saree' })}
+                          className="text-[#2C2B29] hover:text-[#3D4E41] hover:underline"
+                        >
+                          Saree
+                        </button>
+                      </li>
+                      <li>
+                        <button
+                          onClick={() => handleNavClick('shop', { gender: 'women', category: 'choli' })}
+                          className="text-[#2C2B29] hover:text-[#3D4E41] hover:underline"
+                        >
+                          Choli
+                        </button>
+                      </li>
+                      <li>
+                        <button
+                          onClick={() => handleNavClick('shop', { gender: 'women', category: 'western' })}
+                          className="text-[#2C2B29] hover:text-[#3D4E41] hover:underline"
+                        >
+                          Western Wear
+                        </button>
+                      </li>
+                      <li>
+                        <button
+                          onClick={() => handleNavClick('shop', { gender: 'women', category: 'sharara-plazzo' })}
+                          className="text-[#2C2B29] hover:text-[#3D4E41] hover:underline"
+                        >
+                          Sharara &amp; Plazzo
+                        </button>
+                      </li>
+                      <li>
+                        <button
+                          onClick={() => handleNavClick('shop', { gender: 'women', category: 'kurti' })}
+                          className="text-[#2C2B29] hover:text-[#3D4E41] hover:underline"
+                        >
+                          Kurti
+                        </button>
+                      </li>
+                      <li>
+                        <button
+                          onClick={() => handleNavClick('shop', { gender: 'women', category: 'gown' })}
+                          className="text-[#2C2B29] hover:text-[#3D4E41] hover:underline"
+                        >
+                          Gown
+                        </button>
+                      </li>
+                      <li>
+                        <button
+                          onClick={() => handleNavClick('shop', { gender: 'women', category: 'cord-set' })}
+                          className="text-[#2C2B29] hover:text-[#3D4E41] hover:underline"
+                        >
+                          Cord Set
+                        </button>
+                      </li>
+                      <li>
+                        <button
+                          onClick={() => handleNavClick('shop', { gender: 'women', category: 'lehenga' })}
+                          className="text-[#2C2B29] hover:text-[#3D4E41] hover:underline"
+                        >
+                          Lehenga
+                        </button>
+                      </li>
+                      <li>
+                        <button
                           onClick={() => handleNavClick('shop', { gender: 'women', category: 'dresses' })}
                           className="text-[#2C2B29] hover:text-[#3D4E41] hover:underline"
                         >
@@ -204,6 +287,15 @@ export const Header: React.FC = () => {
           </button>
 
           <button
+            onClick={() => handleNavClick('our-work')}
+            className={`whitespace-nowrap transition-colors hover:text-[#181818] py-1 ${
+              currentRoute === 'our-work' ? 'text-[#181818] border-b-2 border-[#3D4E41]' : 'text-[#5C574F]'
+            }`}
+          >
+            Our Craft
+          </button>
+
+          <button
             onClick={() => handleNavClick('contact')}
             className={`whitespace-nowrap transition-colors hover:text-[#181818] py-1 ${
               currentRoute === 'contact' ? 'text-[#181818] border-b-2 border-[#3D4E41]' : 'text-[#5C574F]'
@@ -214,7 +306,7 @@ export const Header: React.FC = () => {
         </nav>
 
         {/* Zone 3: Actions Cluster */}
-        <div className="flex items-center gap-3 sm:gap-4 shrink-0">
+        <div className="flex items-center gap-0.5 sm:gap-4 shrink-0">
           {/* Search Trigger */}
           <button
             onClick={() => setIsSearchOpen(true)}
@@ -277,8 +369,20 @@ export const Header: React.FC = () => {
 
       {/* Mobile Drawer Navigation */}
       {mobileMenuOpen && (
-        <div className="lg:hidden bg-[#FAF8F5] border-b border-[#E8E2D6] px-6 py-6 space-y-4 animate-in slide-in-from-top-2 duration-200">
-          <div className="flex flex-col space-y-3 text-base font-medium">
+        <div className="lg:hidden bg-[#FAF8F5] border-b border-[#E8E2D6] px-6 py-5 space-y-4 animate-in slide-in-from-top-2 duration-200">
+          <div className="flex items-center justify-between pb-3 border-b border-[#EFE9DF]">
+            <div onClick={() => handleNavClick('home')} className="cursor-pointer">
+              <BrandLogo size="sm" />
+            </div>
+            <button
+              onClick={() => setMobileMenuOpen(false)}
+              className="p-1.5 text-[#5C574F] hover:text-[#181818] rounded-md hover:bg-[#EFE9DF]"
+              aria-label="Close mobile menu"
+            >
+              <X className="w-5 h-5" />
+            </button>
+          </div>
+          <div className="flex flex-col space-y-2.5 text-base font-medium">
             <button
               onClick={() => handleNavClick('home')}
               className="text-left py-2 text-[#181818] border-b border-[#EFE9DF]"
@@ -297,6 +401,26 @@ export const Header: React.FC = () => {
             >
               Women's Clothing
             </button>
+            <div className="pl-3 flex flex-wrap gap-2 py-1 border-b border-[#EFE9DF] pb-2.5">
+              {[
+                { key: 'saree', label: 'Saree' },
+                { key: 'choli', label: 'Choli' },
+                { key: 'western', label: 'Western Wear' },
+                { key: 'sharara-plazzo', label: 'Sharara & Plazzo' },
+                { key: 'kurti', label: 'Kurti' },
+                { key: 'gown', label: 'Gown' },
+                { key: 'cord-set', label: 'Cord Set' },
+                { key: 'lehenga', label: 'Lehenga' },
+              ].map((cat) => (
+                <button
+                  key={cat.key}
+                  onClick={() => handleNavClick('shop', { gender: 'women', category: cat.key })}
+                  className="px-2.5 py-1 text-xs rounded-full bg-white border border-[#D5CBB9] text-[#2C2B29] hover:border-[#3D4E41]"
+                >
+                  {cat.label}
+                </button>
+              ))}
+            </div>
             <button
               onClick={() => handleNavClick('shop', { isNewArrival: true })}
               className="text-left py-2 text-[#4A4742] hover:text-[#181818] border-b border-[#EFE9DF]"
@@ -326,6 +450,12 @@ export const Header: React.FC = () => {
               className="text-left py-2 text-[#4A4742] hover:text-[#181818] border-b border-[#EFE9DF]"
             >
               About StitchwellLane
+            </button>
+            <button
+              onClick={() => handleNavClick('our-work')}
+              className="text-left py-2 text-[#4A4742] hover:text-[#181818] border-b border-[#EFE9DF]"
+            >
+              Our Craft & Process
             </button>
             <button
               onClick={() => handleNavClick('contact')}

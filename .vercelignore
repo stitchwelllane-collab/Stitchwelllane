@@ -1,0 +1,11 @@
+.git/
+node_modules/
+dist/
+.data/
+.env
+.env.*
+!.env.example
+_tmp_*.ts
+*.bak
+*.log
+.DS_Store

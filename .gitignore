@@ -1,8 +1,24 @@
+# Dependencies
 node_modules/
-build/
+
+# Build output
 dist/
+build/
 coverage/
-.DS_Store
-*.log
+
+# Environment variables & secrets
 .env*
 !.env.example
+
+# Vercel local metadata
+.vercel/
+.vercel
+
+# Runtime store & sensitive local data (orders, payments, contacts, keys)
+.data/
+
+# Temporary / backup / OS files
+_tmp_*.ts
+*.bak
+*.log
+.DS_Store

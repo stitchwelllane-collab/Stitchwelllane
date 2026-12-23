@@ -1,4 +1,5 @@
 import React, { useState } from 'react';
+import { calculateOrderSummary, FREE_SHIPPING_THRESHOLD, gstRateForPrice } from '../data/tax';
 import { X, Trash2, ShoppingBag, ArrowRight, Tag, Check, Truck } from 'lucide-react';
 import { useShop } from '../context/ShopContext';
 
@@ -23,14 +24,18 @@ export const CartDrawer: React.FC = () => {
 
   if (!isCartOpen) return null;
 
-  const FREE_SHIPPING_THRESHOLD = 1499;
   const isFreeShipping = cartSubtotal >= FREE_SHIPPING_THRESHOLD;
   const amountNeededForFree = Math.max(0, FREE_SHIPPING_THRESHOLD - cartSubtotal);
   const progressPercent = Math.min(100, Math.round((cartSubtotal / FREE_SHIPPING_THRESHOLD) * 100));
 
-  const shippingFee = isFreeShipping || cartSubtotal === 0 ? 0 : 99;
-  const estimatedTaxes = Math.round((cartSubtotal - discountAmount) * 0.05); // 5% GST
-  const finalTotal = Math.max(0, cartSubtotal - discountAmount + shippingFee + estimatedTaxes);
+  const summary = calculateOrderSummary(
+    cart.map((it) => ({ price: it.product.price, quantity: it.quantity })),
+    discountAmount,
+    'standard'
+  );
+  const shippingFee = summary.shippingFee;
+  const estimatedTaxes = summary.taxes;
+  const finalTotal = summary.total;
 
   const handleApplyCoupon = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -157,10 +162,20 @@ export const CartDrawer: React.FC = () => {
                         </button>
                       </div>
 
-                      {/* Line Price in INR */}
-                      <span className="text-xs font-bold text-[#181818] tabular-nums">
-                        ₹{(item.product.price * item.quantity).toLocaleString('en-IN')}
-                      </span>
+                      {/* Line Price in INR with Crossed Out Original */}
+                      <div className="flex flex-col items-end">
+                        <span className="text-xs font-bold text-[#181818] tabular-nums">
+                          ₹{(item.product.price * item.quantity).toLocaleString('en-IN')}
+                        </span>
+                        {item.product.originalPrice > item.product.price && (
+                          <span className="text-[10px] text-[#948D81] line-through tabular-nums">
+                            ₹{(item.product.originalPrice * item.quantity).toLocaleString('en-IN')}
+                          </span>
+                        )}
+                        <span className="text-[10px] text-[#736E66]">
+                          + {gstRateForPrice(item.product.price)}% GST extra
+                        </span>
+                      </div>
                     </div>
                   </div>
                 </div>
@@ -266,7 +281,7 @@ export const CartDrawer: React.FC = () => {
                 </div>
 
                 <div className="flex justify-between">
-                  <span>Estimated Taxes (GST 5%)</span>
+                  <span>GST ({summary.taxRateLabel})</span>
                   <span className="tabular-nums">₹{estimatedTaxes.toLocaleString('en-IN')}</span>
                 </div>
 

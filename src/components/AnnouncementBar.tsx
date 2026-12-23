@@ -1,5 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { X, Sparkles, Truck, Tag } from 'lucide-react';
+import { BRAND_CONFIG } from '../data/brandConfig';
 
 export const AnnouncementBar: React.FC = () => {
   const [currentIndex, setCurrentIndex] = useState(0);
@@ -7,19 +8,19 @@ export const AnnouncementBar: React.FC = () => {
 
   const messages = [
     {
+      icon: Sparkles,
+      text: 'Stitchwelllane (SL) Official Atelier',
+      highlight: 'Handcrafted Festive & Wedding Edit Live',
+    },
+    {
       icon: Truck,
-      text: 'Free Express Shipping Across India on Orders Above ₹1,499',
-      highlight: 'Complimentary Returns Within 7 Days',
+      text: `Free Express Shipping Across India on Orders Above ₹${BRAND_CONFIG.policies.freeShippingThreshold.toLocaleString('en-IN')}`,
+      highlight: `${BRAND_CONFIG.policies.returnWindowDays}-Day Easy Store Exchanges`,
     },
     {
       icon: Tag,
-      text: 'Seasonal Celebration: Flat 10% Off with Code',
+      text: 'Celebration Offer: Flat 10% Off with Code',
       highlight: 'STITCH10',
-    },
-    {
-      icon: Sparkles,
-      text: 'New Autumn Atelier Collection Now Live',
-      highlight: 'Handloom Linen & Mulberry Silks',
     },
   ];
 

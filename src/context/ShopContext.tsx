@@ -1,4 +1,4 @@
-import React, { createContext, useContext, useState, useEffect } from 'react';
+import React, { createContext, useContext, useState, useEffect, useRef } from 'react';
 import { Product, CartItem, Order, Coupon, UserProfile, ShippingAddress } from '../types';
 import { INITIAL_PRODUCTS, INITIAL_COUPONS } from '../data/initialProducts';
 
@@ -11,9 +11,11 @@ export type RouteType =
   | 'account' 
   | 'tracking' 
   | 'about' 
+  | 'our-work'
   | 'contact' 
   | 'policies' 
-  | 'admin';
+  | 'admin_login'
+  | 'admin_dashboard';
 
 export interface ShopFilterState {
   category?: string;
@@ -43,7 +45,9 @@ interface ShopContextType {
   appliedCoupon: Coupon | null;
   discountAmount: number;
   applyCoupon: (code: string) => Promise<{ success: boolean; message: string }>;
+  syncValidatedCoupon: (coupon: Coupon, discountAmount: number) => void;
   removeCoupon: () => void;
+  refreshCoupons: () => Promise<void>;
   isCartOpen: boolean;
   setIsCartOpen: (open: boolean) => void;
   quickViewProduct: Product | null;
@@ -87,10 +91,72 @@ const DEMO_USER: UserProfile = {
   wishlist: ['prod-01', 'prod-02'],
 };
 
+const getInitialRoute = (): RouteType => {
+  if (typeof window !== 'undefined') {
+    const path = window.location.pathname.toLowerCase();
+    if (path === '/admin/dashboard' || path.startsWith('/admin/dashboard/')) return 'admin_dashboard';
+    if (path === '/admin' || path.startsWith('/admin/')) return 'admin_login';
+    if (path.startsWith('/shop')) return 'shop';
+    if (path.startsWith('/checkout')) return 'checkout';
+    if (path.startsWith('/account')) return 'account';
+    if (path.startsWith('/tracking')) return 'tracking';
+    if (path.startsWith('/about')) return 'about';
+    if (path.startsWith('/our-work') || path.startsWith('/process')) return 'our-work';
+    if (path.startsWith('/contact')) return 'contact';
+    if (path.startsWith('/policies')) return 'policies';
+  }
+  return 'home';
+};
+
+const DEFAULT_SHOP_FILTERS: ShopFilterState = {
+  category: 'all',
+  gender: 'all',
+  occasion: 'all',
+  sort: 'featured',
+};
+
+const parseShopFiltersFromLocation = (): ShopFilterState => {
+  if (typeof window === 'undefined') return { ...DEFAULT_SHOP_FILTERS };
+  const path = window.location.pathname.toLowerCase();
+  if (!path.startsWith('/shop')) return { ...DEFAULT_SHOP_FILTERS };
+  const sp = new URLSearchParams(window.location.search);
+  return {
+    category: sp.get('category') || 'all',
+    gender: sp.get('gender') || 'all',
+    occasion: sp.get('occasion') || 'all',
+    sort: (sp.get('sort') || 'featured') as ShopFilterState['sort'],
+    isBestSeller: sp.get('bestSeller') === 'true',
+    isNewArrival: sp.get('newArrival') === 'true',
+  };
+};
+
+const buildShopUrl = (filters: ShopFilterState): string => {
+  const sp = new URLSearchParams();
+  if (filters.gender && filters.gender !== 'all') sp.set('gender', filters.gender);
+  if (filters.category && filters.category !== 'all') sp.set('category', filters.category);
+  if (filters.occasion && filters.occasion !== 'all') sp.set('occasion', filters.occasion);
+  if (filters.sort && filters.sort !== 'featured') sp.set('sort', filters.sort);
+  if (filters.isBestSeller) sp.set('bestSeller', 'true');
+  if (filters.isNewArrival) sp.set('newArrival', 'true');
+  const qs = sp.toString();
+  return qs ? `/shop?${qs}` : '/shop';
+};
+
 export const ShopProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
-  const [products, setProducts] = useState<Product[]>(INITIAL_PRODUCTS);
-  const [loadingProducts, setLoadingProducts] = useState(false);
-  const [currentRoute, setCurrentRoute] = useState<RouteType>('home');
+  // Start from the last list the server sent (never from the old built-in catalogue),
+  // so a product deleted in the admin panel does not flash back on the page.
+  const [products, setProducts] = useState<Product[]>(() => {
+    try {
+      const cached = localStorage.getItem('swl_products_cache');
+      const list = cached ? JSON.parse(cached) : null;
+      if (Array.isArray(list)) return list;
+    } catch {
+      /* ignore */
+    }
+    return [];
+  });
+  const [loadingProducts, setLoadingProducts] = useState(true);
+  const [currentRoute, setCurrentRoute] = useState<RouteType>(getInitialRoute);
   const [routeParams, setRouteParams] = useState<Record<string, any>>({});
   const [cart, setCart] = useState<CartItem[]>(() => {
     try {
@@ -103,9 +169,9 @@ export const ShopProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const [wishlist, setWishlist] = useState<string[]>(() => {
     try {
       const saved = localStorage.getItem('swl_wishlist');
-      return saved ? JSON.parse(saved) : ['prod-01', 'prod-02'];
+      return saved ? JSON.parse(saved) : [];
     } catch {
-      return ['prod-01', 'prod-02'];
+      return [];
     }
   });
   const [appliedCoupon, setAppliedCoupon] = useState<Coupon | null>(null);
@@ -115,13 +181,31 @@ export const ShopProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const [isSearchOpen, setIsSearchOpen] = useState(false);
   const [activeUser, setActiveUser] = useState<UserProfile>(DEMO_USER);
   const [coupons, setCoupons] = useState<Coupon[]>(INITIAL_COUPONS);
-  const [lastPlacedOrder, setLastPlacedOrder] = useState<Order | null>(null);
-  const [shopFilters, setShopFilters] = useState<ShopFilterState>({
-    category: 'all',
-    gender: 'all',
-    occasion: 'all',
-    sort: 'featured',
+  const [lastPlacedOrder, setLastPlacedOrderState] = useState<Order | null>(() => {
+    try {
+      if (typeof window !== 'undefined') {
+        const stored = sessionStorage.getItem('swl_last_order');
+        if (stored) return JSON.parse(stored);
+      }
+    } catch {}
+    return null;
   });
+
+  const setLastPlacedOrder = (order: Order | null) => {
+    setLastPlacedOrderState(order);
+    try {
+      if (typeof window !== 'undefined') {
+        if (order) {
+          sessionStorage.setItem('swl_last_order', JSON.stringify(order));
+        } else {
+          sessionStorage.removeItem('swl_last_order');
+        }
+      }
+    } catch {}
+  };
+
+  const [shopFilters, setShopFilters] = useState<ShopFilterState>(parseShopFiltersFromLocation);
+  const skipNextShopUrlPushRef = useRef(false);
 
   // Fetch live products from backend
   const refreshProducts = async () => {
@@ -130,8 +214,23 @@ export const ShopProvider: React.FC<{ children: React.ReactNode }> = ({ children
       const res = await fetch('/api/products');
       if (res.ok) {
         const data = await res.json();
-        if (Array.isArray(data) && data.length > 0) {
+        if (Array.isArray(data)) {
           setProducts(data);
+          try {
+            localStorage.setItem('swl_products_cache', JSON.stringify(data));
+          } catch {
+            /* storage full or blocked */
+          }
+          // Keep bag and wishlist in step with the admin panel: fresh price/photos, deleted products removed
+          setCart((prev) =>
+            prev
+              .map((it) => {
+                const fresh = data.find((p: Product) => p.id === it.product.id);
+                return fresh ? { ...it, product: fresh } : null;
+              })
+              .filter(Boolean) as CartItem[]
+          );
+          setWishlist((prev) => prev.filter((id) => data.some((p: Product) => p.id === id)));
         }
       }
     } catch {
@@ -141,15 +240,33 @@ export const ShopProvider: React.FC<{ children: React.ReactNode }> = ({ children
     }
   };
 
+  // Pick up admin changes when the customer comes back to the tab / app
+  useEffect(() => {
+    const onVisible = () => {
+      if (document.visibilityState === 'visible') refreshProducts();
+    };
+    document.addEventListener('visibilitychange', onVisible);
+    return () => document.removeEventListener('visibilitychange', onVisible);
+  }, []);
+
+  const refreshCoupons = async () => {
+    try {
+      const res = await fetch('/api/coupons');
+      const data = await res.json();
+      if (Array.isArray(data)) setCoupons(data);
+    } catch {
+      // Keep existing coupons on transient network error
+    }
+  };
+
   useEffect(() => {
     refreshProducts();
-    // Load coupons
-    fetch('/api/coupons')
-      .then((res) => res.json())
-      .then((data) => {
-        if (Array.isArray(data)) setCoupons(data);
-      })
-      .catch(() => {});
+    refreshCoupons();
+    // Periodically refresh coupons so Scheduled -> Active -> Expired transitions appear live without admin login
+    const timer = setInterval(() => {
+      refreshCoupons();
+    }, 60 * 1000);
+    return () => clearInterval(timer);
   }, []);
 
   useEffect(() => {
@@ -160,10 +277,75 @@ export const ShopProvider: React.FC<{ children: React.ReactNode }> = ({ children
     localStorage.setItem('swl_wishlist', JSON.stringify(wishlist));
   }, [wishlist]);
 
+  // Synchronize browser history and handle popstate (back/forward)
+  useEffect(() => {
+    const handlePopState = () => {
+      if (typeof window !== 'undefined') {
+        const path = window.location.pathname.toLowerCase();
+        if (path === '/admin/dashboard' || path.startsWith('/admin/dashboard/')) {
+          setCurrentRoute('admin_dashboard');
+        } else if (path === '/admin' || path.startsWith('/admin/')) {
+          setCurrentRoute('admin_login');
+        } else if (path.startsWith('/shop')) {
+          skipNextShopUrlPushRef.current = true;
+          setCurrentRoute('shop');
+          setShopFilters(parseShopFiltersFromLocation());
+        } else if (path.startsWith('/checkout')) {
+          setCurrentRoute('checkout');
+        } else if (path.startsWith('/account')) {
+          setCurrentRoute('account');
+        } else if (path.startsWith('/tracking')) {
+          setCurrentRoute('tracking');
+        } else if (path.startsWith('/about')) {
+          setCurrentRoute('about');
+        } else if (path.startsWith('/contact')) {
+          setCurrentRoute('contact');
+        } else if (path.startsWith('/policies')) {
+          setCurrentRoute('policies');
+        } else {
+          setCurrentRoute('home');
+        }
+      }
+    };
+    window.addEventListener('popstate', handlePopState);
+    return () => window.removeEventListener('popstate', handlePopState);
+  }, []);
+
+  // Keep /shop query params synchronized with shopFilters for refresh & Back/Forward support
+  useEffect(() => {
+    if (typeof window === 'undefined' || currentRoute !== 'shop') return;
+    if (skipNextShopUrlPushRef.current) {
+      skipNextShopUrlPushRef.current = false;
+      return;
+    }
+    const targetUrl = buildShopUrl(shopFilters);
+    const currentUrl = window.location.pathname + window.location.search;
+    if (currentUrl !== targetUrl) {
+      window.history.pushState({ route: 'shop', filters: shopFilters }, '', targetUrl);
+    }
+  }, [currentRoute, shopFilters]);
+
   // Handle route change and window scroll to top
   const navigate = (route: RouteType, params: Record<string, any> = {}) => {
+    const prevRoute = currentRoute;
     setCurrentRoute(route);
     setRouteParams(params);
+    if (typeof window !== 'undefined') {
+      let targetPath: string;
+      if (route === 'home') targetPath = '/';
+      else if (route === 'admin_login') targetPath = '/admin';
+      else if (route === 'admin_dashboard') targetPath = '/admin/dashboard';
+      else if (route === 'shop') {
+        targetPath = buildShopUrl(shopFilters);
+        if (prevRoute !== 'shop') {
+          skipNextShopUrlPushRef.current = true;
+        }
+      } else targetPath = `/${route}`;
+
+      if (window.location.pathname + window.location.search !== targetPath) {
+        window.history.pushState({ route, params }, '', targetPath);
+      }
+    }
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
 
@@ -242,6 +424,11 @@ export const ShopProvider: React.FC<{ children: React.ReactNode }> = ({ children
     }
   };
 
+  const syncValidatedCoupon = (coupon: Coupon, validatedDiscount: number) => {
+    setAppliedCoupon(coupon);
+    setDiscountAmount(Math.max(0, Math.min(validatedDiscount, cartSubtotal)));
+  };
+
   const removeCoupon = () => {
     setAppliedCoupon(null);
     setDiscountAmount(0);
@@ -274,7 +461,9 @@ export const ShopProvider: React.FC<{ children: React.ReactNode }> = ({ children
         appliedCoupon,
         discountAmount,
         applyCoupon,
+        syncValidatedCoupon,
         removeCoupon,
+        refreshCoupons,
         isCartOpen,
         setIsCartOpen,
         quickViewProduct,

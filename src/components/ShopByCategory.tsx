@@ -1,82 +1,33 @@
 import React from 'react';
 import { ArrowUpRight } from 'lucide-react';
 import { useShop } from '../context/ShopContext';
+import { useShowcase, shortTitle } from '../hooks/useShowcase';
+import { CATEGORIES } from '../data/categories';
 
 export const ShopByCategory: React.FC = () => {
   const { navigate, setShopFilters } = useShop();
 
-  const categories = [
-    {
-      id: 'mens',
-      title: "Men's Clothing",
-      subtitle: 'Tailored shirts, trousers & jackets',
-      image: '/src/assets/images/collection_mens_tailored_1792179896681.jpg',
-      gender: 'men',
-      category: 'all',
-    },
-    {
-      id: 'womens',
-      title: "Women's Clothing",
-      subtitle: 'Draped dresses, linen trousers & silhouettes',
-      image: '/src/assets/images/collection_womens_contemporary_1792179896644.jpg',
-      gender: 'women',
-      category: 'all',
-    },
-    {
-      id: 'shirts',
-      title: 'Shirts & Overshirts',
-      subtitle: 'Normandy linen & selvedge cotton',
-      image: '/src/assets/images/product_linen_shirt_1792179970375.jpg',
-      category: 'shirts',
-    },
-    {
-      id: 'dresses',
-      title: 'Dresses & Co-ords',
-      subtitle: 'Fluid silk & textured modal',
-      image: '/src/assets/images/collection_womens_contemporary_1792179896644.jpg',
-      category: 'dresses',
-      gender: 'women',
-    },
-    {
-      id: 'trousers',
-      title: 'Trousers & Pleated Bottoms',
-      subtitle: 'Merino wool blends & wide leg fits',
-      image: '/src/assets/images/product_charcoal_trousers_1792179972104.jpg',
-      category: 'trousers',
-    },
-    {
-      id: 'ethnic',
-      title: 'Festive & Ethnic Wear',
-      subtitle: 'Raw silk kurtas & hand-embroidered details',
-      image: '/src/assets/images/product_chanderi_kurta_1792179970068.jpg',
-      category: 'ethnic',
-    },
-    {
-      id: 'tshirts',
-      title: 'T-Shirts & Tops',
-      subtitle: 'Heavyweight 260 GSM Supima cotton',
-      image: '/src/assets/images/product_supima_tee_1792179970901.jpg',
-      category: 'tshirts',
-    },
-    {
-      id: 'jackets',
-      title: 'Jackets & Outerwear',
-      subtitle: 'Unstructured blazers & safari jackets',
-      image: '/src/assets/images/hero_fashion_editorial_1792179895668.jpg',
-      category: 'jackets',
-    },
-  ];
-
-  const handleSelect = (cat: typeof categories[0]) => {
-    setShopFilters((prev) => ({
-      ...prev,
-      category: cat.category || 'all',
-      gender: cat.gender || 'all',
+  const handleBrowseCategory = (key: string, gender: string = 'women') => {
+    setShopFilters({
+      gender,
+      category: key,
       occasion: 'all',
       isBestSeller: false,
       isNewArrival: false,
-    }));
+    });
     navigate('shop');
+  };
+
+  const showcase = useShowcase(4);
+  const categories = showcase.map((p) => ({
+    id: p.id,
+    title: shortTitle(p),
+    subtitle: `${(p.shortSummary || p.material || '').slice(0, 70)}${p.sku ? ` (${p.sku})` : ''}`,
+    image: p.images[0],
+  }));
+
+  const handleSelect = (cat: { id: string }) => {
+    navigate('product', { productId: cat.id });
   };
 
   return (
@@ -127,6 +78,27 @@ export const ShopByCategory: React.FC = () => {
               </div>
             </div>
           </div>
+        ))}
+      </div>
+
+      {/* Quick Women & Core Category Filter Pills */}
+      <div className="mt-8 pt-6 border-t border-[#E8E2D6] flex flex-wrap items-center gap-2">
+        <span className="text-[11px] font-semibold uppercase tracking-wider text-[#736E66] mr-2">
+          Browse Categories:
+        </span>
+        {CATEGORIES.filter((c) => c.showInShopSidebar).map((cat) => (
+          <button
+            key={cat.key}
+            onClick={() =>
+              handleBrowseCategory(
+                cat.key,
+                cat.genders.length === 1 ? cat.genders[0] : 'all'
+              )
+            }
+            className="px-3.5 py-1.5 rounded-full text-xs font-medium bg-white border border-[#D5CBB9] text-[#2C2B29] hover:border-[#3D4E41] hover:bg-[#3D4E41] hover:text-white transition-colors cursor-pointer"
+          >
+            {cat.label}
+          </button>
         ))}
       </div>
     </section>

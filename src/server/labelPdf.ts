@@ -1,0 +1,330 @@
+import PDFDocument from 'pdfkit';
+import { PDFDocument as PdfLibDocument, rgb } from 'pdf-lib';
+import type { Order, SellerDetails } from '../types.js';
+import { BRAND_CONFIG } from '../data/brandConfig.js';
+import {
+  drawUnicodeText,
+  formatDocDate,
+  formatRs,
+  generateCode128Png,
+  generateQrPng,
+  loadImageForPdf,
+  measureUnicodeHeight,
+  registerBundledFonts,
+} from './pdfAssets.js';
+
+export class MissingAwbError extends Error {
+  constructor(message = 'Add AWB number first') {
+    super(message);
+    this.name = 'MissingAwbError';
+  }
+}
+
+// 100 x 150 mm portrait in PDF points (1 mm = 2.83464567 pt)
+export const LABEL_WIDTH_PT = 283.46;
+export const LABEL_HEIGHT_PT = 425.20;
+
+export interface LabelRenderOptions {
+  courierName?: string;
+  trackingNumber?: string;
+  serviceType?: 'Normal' | 'Express';
+}
+
+/**
+ * Generates a 100 x 150 mm thermal-printer-friendly Courier Shipping Label PDF.
+ * Handles missing fields gracefully ("-") and encodes Order ID (+ AWB when set) in barcode & QR.
+ */
+export async function generateCourierLabelPdfBuffer(
+  order: Order,
+  overrides?: LabelRenderOptions
+): Promise<Buffer> {
+  const awb = String(overrides?.trackingNumber ?? order.trackingNumber ?? '').trim();
+  const courierName = String(overrides?.courierName ?? order.courierName ?? '').trim() || '-';
+  const serviceType: 'Normal' | 'Express' =
+    overrides?.serviceType ||
+    order.serviceType ||
+    (order.deliveryMethod === 'express' ? 'Express' : 'Normal');
+
+  const seller: SellerDetails = order.seller || BRAND_CONFIG.seller;
+  const sellerName = seller.legalName || seller.tradeName || BRAND_CONFIG.brandName;
+  const tradeName = seller.tradeName || BRAND_CONFIG.brandName;
+  const addr = order.shippingAddress;
+
+  const barcodeValue = awb || order.id;
+  const qrPayload = awb ? `${order.id} | ${awb} | ${addr?.pincode || '-'}` : `${order.id} | ${addr?.pincode || '-'}`;
+
+  const [barcodePng, qrPng, logoAsset] = await Promise.all([
+    generateCode128Png(barcodeValue, 14),
+    generateQrPng(qrPayload, 4),
+    loadImageForPdf(seller.logoPath, true),
+  ]);
+
+  return new Promise((resolve, reject) => {
+    try {
+      const doc = new PDFDocument({
+        size: [LABEL_WIDTH_PT, LABEL_HEIGHT_PT],
+        margin: 12,
+        info: {
+          Title: `Shipping Label ${awb || order.id}`,
+          Author: tradeName,
+          Subject: `Courier Label for Order ${order.id}`,
+        },
+      });
+
+      registerBundledFonts(doc);
+
+      const chunks: Buffer[] = [];
+      doc.on('data', (chunk) => chunks.push(chunk));
+      doc.on('end', () => resolve(Buffer.concat(chunks)));
+      doc.on('error', (err) => reject(err));
+
+      const left = 12;
+      const right = LABEL_WIDTH_PT - 12; // 271.46
+      const width = right - left; // 259.46
+      const black = '#000000';
+      const dark = '#222222';
+      const ruleCol = '#333333';
+
+      // Outer thermal border
+      doc.strokeColor(black).lineWidth(0.9).rect(7, 7, LABEL_WIDTH_PT - 14, LABEL_HEIGHT_PT - 14).stroke();
+
+      let curY = 13;
+
+      // ─────────────────────────────────────────────────────────────────
+      // 1. TOP-LEFT COURIER + SERVICE + PIN/CITY | TOP-RIGHT PAYMENT BOX
+      // ─────────────────────────────────────────────────────────────────
+      const payBoxW = 104;
+      const payBoxX = right - payBoxW;
+      const leftTopW = width - payBoxW - 6;
+
+      const courierDisplay = courierName !== '-' ? courierName : tradeName;
+      doc.font('AppBold').fontSize(11).fillColor(black).text(courierDisplay, left, curY, { width: leftTopW });
+      let leftTopY = curY + doc.heightOfString(courierDisplay, { width: leftTopW }) + 1;
+      doc.font('AppRegular').fontSize(7.5).fillColor(dark).text(`${serviceType} - Forward`, left, leftTopY, { width: leftTopW });
+      leftTopY += 10;
+      const destLine = `${addr?.pincode || '-'} · ${(addr?.city || '-').toUpperCase()}`;
+      drawUnicodeText(doc, destLine, left, leftTopY, { width: leftTopW, fontSize: 9, bold: true, color: black });
+      leftTopY += measureUnicodeHeight(doc, destLine, 9, leftTopW, true) + 2;
+
+      // Payment Indicator Box (COD bold vs Prepaid Rs 0.0)
+      const isCodCollect = order.paymentMethod === 'cod' && order.paymentStatus !== 'paid';
+      const payBoxH = 42;
+      doc.strokeColor(black).lineWidth(1.2).rect(payBoxX, curY, payBoxW, payBoxH).stroke();
+      if (isCodCollect) {
+        doc.font('AppBold').fontSize(9.5).fillColor(black).text('COD', payBoxX + 3, curY + 4, {
+          width: payBoxW - 6,
+          align: 'center',
+        });
+        doc.font('AppBold').fontSize(8.5).fillColor(black).text(`Collect ${formatRs(order.total)}`, payBoxX + 3, curY + 18, {
+          width: payBoxW - 6,
+          align: 'center',
+        });
+      } else {
+        doc.font('AppBold').fontSize(9).fillColor(black).text('PREPAID', payBoxX + 3, curY + 5, {
+          width: payBoxW - 6,
+          align: 'center',
+        });
+        doc.font('AppBold').fontSize(8).fillColor(black).text('Rs 0.0', payBoxX + 3, curY + 18, {
+          width: payBoxW - 6,
+          align: 'center',
+        });
+        doc.font('AppRegular').fontSize(6.5).fillColor(dark).text('Do not collect', payBoxX + 3, curY + 29, {
+          width: payBoxW - 6,
+          align: 'center',
+        });
+      }
+
+      curY = Math.max(leftTopY, curY + payBoxH) + 6;
+
+      // ─────────────────────────────────────────────────────────────────
+      // 2. FULL-WIDTH CODE128 BARCODE (Order ID / AWB)
+      // ─────────────────────────────────────────────────────────────────
+      const awbBarW = width - 8;
+      const awbBarH = 36;
+      doc.image(barcodePng, left + 4, curY, { width: awbBarW, height: awbBarH });
+      curY += awbBarH + 2;
+      const barCaption = awb ? `AWB: ${awb}  |  Order: ${order.id}` : `Order: ${order.id}`;
+      doc.font('AppBold').fontSize(7.5).fillColor(black).text(barCaption, left, curY, { width, align: 'center' });
+      curY += 12;
+
+      doc.strokeColor(ruleCol).lineWidth(0.6).moveTo(left, curY).lineTo(right, curY).stroke();
+      curY += 6;
+
+      // ─────────────────────────────────────────────────────────────────
+      // 3. SHIP TO (LEFT) + QR CODE (RIGHT)
+      // ─────────────────────────────────────────────────────────────────
+      const qrSize = 66;
+      const qrX = right - qrSize;
+      const buyerW = width - qrSize - 8;
+
+      let by = curY;
+      doc.font('AppBold').fontSize(7.2).fillColor(dark).text('Ship To:', left, by, { width: buyerW });
+      by += 10;
+      const buyerName = addr?.fullName || order.customer?.name || '-';
+      drawUnicodeText(doc, buyerName, left, by, { width: buyerW, fontSize: 9, bold: true, color: black });
+      by += measureUnicodeHeight(doc, buyerName, 9, buyerW, true) + 1;
+
+      const buyerPhone = addr?.phone || order.customer?.phone || '-';
+      doc.font('AppRegular').fontSize(7.5).fillColor(dark).text(`Ph: ${buyerPhone}`, left, by, { width: buyerW });
+      by += 10;
+
+      const streetText = String(addr?.street || '').trim() || '-';
+      drawUnicodeText(doc, streetText, left, by, { width: buyerW, fontSize: 7.4, color: dark });
+      by += measureUnicodeHeight(doc, streetText, 7.4, buyerW, false) + 1;
+
+      if (addr?.apartment?.trim()) {
+        const landmarkText = `Landmark: ${addr.apartment.trim()}`;
+        drawUnicodeText(doc, landmarkText, left, by, { width: buyerW, fontSize: 7.2, color: dark });
+        by += measureUnicodeHeight(doc, landmarkText, 7.2, buyerW, false) + 1;
+      }
+
+      const cityState = [addr?.city, addr?.state].filter(Boolean).join(', ') || '-';
+      const buyerCityLine = `${cityState}${addr?.pincode ? ` - ${addr.pincode}` : ''}`;
+      drawUnicodeText(doc, buyerCityLine, left, by, { width: buyerW, fontSize: 7.4, color: dark });
+      by += measureUnicodeHeight(doc, buyerCityLine, 7.4, buyerW, false) + 2;
+
+      doc.image(qrPng, qrX, curY + 2, { width: qrSize, height: qrSize });
+
+      curY = Math.max(by, curY + qrSize + 4) + 5;
+      doc.strokeColor(ruleCol).lineWidth(0.6).moveTo(left, curY).lineTo(right, curY).stroke();
+      curY += 6;
+
+      // ─────────────────────────────────────────────────────────────────
+      // 4. RETURN ADDRESS (LEFT) + SELLER DETAILS (RIGHT)
+      // ─────────────────────────────────────────────────────────────────
+      const sellColW = 96;
+      const sellColX = right - sellColW;
+      const retColW = width - sellColW - 8;
+
+      let retY = curY;
+      doc.font('AppRegular').fontSize(7).fillColor(dark).text('If undelivered, please return to', left, retY, { width: retColW });
+      retY += 9;
+      drawUnicodeText(doc, tradeName, left, retY, { width: retColW, fontSize: 7.5, bold: true, color: black });
+      retY += measureUnicodeHeight(doc, tradeName, 7.5, retColW, true) + 1;
+
+      const retLine1 = seller.returnAddressLine1 || seller.addressLine1;
+      const retLine2 = seller.returnAddressLine2 || seller.addressLine2;
+      const fullRetAddr = [retLine1, retLine2].filter(Boolean).join(', ') || '-';
+      drawUnicodeText(doc, fullRetAddr, left, retY, { width: retColW, fontSize: 6.7, color: dark });
+      retY += measureUnicodeHeight(doc, fullRetAddr, 6.7, retColW, false) + 2;
+
+      let selY = curY;
+      doc.font('AppRegular').fontSize(7).fillColor(dark).text('Seller Details', sellColX, selY, { width: sellColW });
+      selY += 9;
+      drawUnicodeText(doc, sellerName, sellColX, selY, { width: sellColW, fontSize: 7.2, bold: true, color: black });
+      selY += measureUnicodeHeight(doc, sellerName, 7.2, sellColW, true) + 2;
+      doc.font('AppRegular').fontSize(6.8).fillColor(dark).text(
+        `GSTIN: ${seller.gstin?.trim() ? seller.gstin.trim() : '-'}`,
+        sellColX,
+        selY,
+        { width: sellColW }
+      );
+      selY += 10;
+
+      curY = Math.max(retY, selY) + 5;
+      doc.strokeColor(ruleCol).lineWidth(0.6).moveTo(left, curY).lineTo(right, curY).stroke();
+      curY += 5;
+
+      // ─────────────────────────────────────────────────────────────────
+      // 5. MIDDLE STRIP: ORDER ID, DATE, COURIER/AWB, ITEMS, WEIGHT
+      // ─────────────────────────────────────────────────────────────────
+      const invNo = order.invoiceNumber || '-';
+      const metaSummary =
+        `Order: ${order.id} · Date: ${formatDocDate(order.createdAt)} · Inv: ${invNo}` +
+        (order.packageWeightGrams ? ` · Wt: ${order.packageWeightGrams}g` : '');
+      doc.font('AppBold').fontSize(6.6).fillColor(black).text(metaSummary, left, curY, { width });
+      curY += doc.heightOfString(metaSummary, { width }) + 2;
+
+      const courierMeta = `Courier: ${courierName} · AWB: ${awb || '-'}`;
+      doc.font('AppRegular').fontSize(6.6).fillColor(dark).text(courierMeta, left, curY, { width });
+      curY += 9;
+
+      const itemsSummary =
+        (order.items || [])
+          .map((it) => `${it.product?.name || '-'} (${it.product?.sku || it.product?.id || '-'}, ${it.size || '-'}) × ${it.quantity || 1}`)
+          .join('; ') || '-';
+      drawUnicodeText(doc, `Items: ${itemsSummary}`, left, curY, {
+        width,
+        fontSize: 6.5,
+        color: dark,
+      });
+
+      // ─────────────────────────────────────────────────────────────────
+      // 6. BOTTOM LOGO / STORE NAME
+      // ─────────────────────────────────────────────────────────────────
+      const bottomY = LABEL_HEIGHT_PT - 32;
+      doc.strokeColor('#CCCCCC').lineWidth(0.5).moveTo(left, bottomY - 4).lineTo(right, bottomY - 4).stroke();
+      if (logoAsset) {
+        try {
+          doc.image(logoAsset, right - 26, bottomY - 1, { fit: [24, 22] });
+        } catch {
+          // ignore
+        }
+      }
+      drawUnicodeText(doc, tradeName.toUpperCase(), left, bottomY + 5, {
+        width: width - 32,
+        fontSize: 8,
+        bold: true,
+        color: black,
+      });
+
+      doc.end();
+    } catch (err) {
+      reject(err);
+    }
+  });
+}
+
+/** Merges multiple PDF buffers page-by-page in order into a single PDF document. */
+export async function mergePdfBuffers(buffers: Buffer[]): Promise<Buffer> {
+  const outDoc = await PdfLibDocument.create();
+  for (const buf of buffers) {
+    const src = await PdfLibDocument.load(buf);
+    const copied = await outDoc.copyPages(src, src.getPageIndices());
+    for (const page of copied) {
+      outDoc.addPage(page);
+    }
+  }
+  return Buffer.from(await outDoc.save());
+}
+
+/** Tiles 100 x 150 mm shipping label PDFs into 2 x 2 grids on A4 portrait pages for bulk printing. */
+export async function tileLabelsOnA4Pdf(labelBuffers: Buffer[]): Promise<Buffer> {
+  const outDoc = await PdfLibDocument.create();
+  const a4W = 595.28;
+  const a4H = 841.89;
+  const outerMargin = 14;
+  const gap = 8;
+  const cellW = (a4W - outerMargin * 2 - gap) / 2;
+  const cellH = (a4H - outerMargin * 2 - gap) / 2;
+  const scale = Math.min(cellW / LABEL_WIDTH_PT, cellH / LABEL_HEIGHT_PT);
+  const drawW = LABEL_WIDTH_PT * scale;
+  const drawH = LABEL_HEIGHT_PT * scale;
+
+  let currentPage = outDoc.addPage([a4W, a4H]);
+  for (let i = 0; i < labelBuffers.length; i++) {
+    const slot = i % 4;
+    if (i > 0 && slot === 0) {
+      currentPage = outDoc.addPage([a4W, a4H]);
+    }
+    const src = await PdfLibDocument.load(labelBuffers[i]);
+    const [embedded] = await outDoc.embedPdf(src, [0]);
+
+    const col = slot % 2;
+    const rowFromTop = Math.floor(slot / 2);
+    const x = outerMargin + col * (cellW + gap) + (cellW - drawW) / 2;
+    const y = a4H - outerMargin - (rowFromTop + 1) * cellH - rowFromTop * gap + (cellH - drawH) / 2;
+
+    currentPage.drawPage(embedded, { x, y, width: drawW, height: drawH });
+    currentPage.drawRectangle({
+      x,
+      y,
+      width: drawW,
+      height: drawH,
+      borderColor: rgb(0.8, 0.8, 0.8),
+      borderWidth: 0.4,
+    });
+  }
+
+  return Buffer.from(await outDoc.save());
+}

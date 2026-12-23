@@ -17,6 +17,9 @@ import {
 import { useShop } from '../context/ShopContext';
 import { ProductCard } from './ProductCard';
 import { PINCODE_DELIVERY_DATA } from '../data/initialProducts';
+import { BRAND_CONFIG } from '../data/brandConfig';
+import { gstRateForPrice } from '../data/tax';
+import { getCategoryLabel } from '../data/categories';
 
 export const ProductDetails: React.FC = () => {
   const {
@@ -27,10 +30,11 @@ export const ProductDetails: React.FC = () => {
     isInWishlist,
     navigate,
     refreshProducts,
+    loadingProducts,
   } = useShop();
 
   const productId = routeParams.productId;
-  const product = products.find((p) => p.id === productId || p.slug === productId) || products[0];
+  const product = products.find((p) => p.id === productId || p.slug === productId) || (productId ? undefined : products[0]);
 
   const [activeImageIndex, setActiveImageIndex] = useState(0);
   const [selectedColor, setSelectedColor] = useState('');
@@ -53,6 +57,39 @@ export const ProductDetails: React.FC = () => {
   const [reviewSubmitting, setReviewSubmitting] = useState(false);
   const [reviewSuccess, setReviewSuccess] = useState(false);
 
+  // Styling Concierge (AI Style Advisor) state
+  const [aiPrompt, setAiPrompt] = useState('');
+  const [aiAdvice, setAiAdvice] = useState('');
+  const [aiLoading, setAiLoading] = useState(false);
+  const [aiSource, setAiSource] = useState<'gemini' | 'atelier_curated' | null>(null);
+  const [showAiConcierge, setShowAiConcierge] = useState(false);
+
+  const handleConsultStylist = async (customQuestion?: string) => {
+    const question = customQuestion || aiPrompt;
+    if (!question || !question.trim()) return;
+
+    try {
+      setAiLoading(true);
+      setShowAiConcierge(true);
+      const res = await fetch('/api/ai/style-advisor', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ prompt: question, productId: product?.id }),
+      });
+      const data = await res.json();
+      if (res.ok && data.advice) {
+        setAiAdvice(data.advice);
+        setAiSource(data.source);
+      } else {
+        setAiAdvice('Our atelier stylists recommend pairing with clean neutral tones, structured tailoring, and handcrafted leather footwear.');
+      }
+    } catch {
+      setAiAdvice('Our atelier stylists recommend pairing with clean neutral tones, structured tailoring, and handcrafted leather footwear.');
+    } finally {
+      setAiLoading(false);
+    }
+  };
+
   useEffect(() => {
     if (product) {
       setActiveImageIndex(0);
@@ -63,13 +100,18 @@ export const ProductDetails: React.FC = () => {
       setPincodeResult(null);
       setPincodeError('');
       setAddedNotice(false);
+      setAiAdvice('');
+      setAiPrompt('');
+      setShowAiConcierge(false);
     }
   }, [product]);
 
   if (!product) {
     return (
       <div className="py-24 text-center">
-        <p className="text-base text-[#666056]">Product not found.</p>
+        <p className="text-base text-[#666056]">
+          {loadingProducts ? 'Loading…' : 'This product is no longer available.'}
+        </p>
         <button
           onClick={() => navigate('shop')}
           className="mt-4 px-6 py-2.5 bg-[#181818] text-white text-xs uppercase tracking-wider rounded"
@@ -178,7 +220,7 @@ export const ProductDetails: React.FC = () => {
         <ChevronRight className="w-3 h-3" />
         <button onClick={() => navigate('shop')} className="hover:text-[#181818]">Shop</button>
         <ChevronRight className="w-3 h-3" />
-        <span className="capitalize">{product.category}</span>
+        <span className="capitalize">{getCategoryLabel(product.category)}</span>
         <ChevronRight className="w-3 h-3" />
         <span className="text-[#181818] font-semibold truncate max-w-xs">{product.name}</span>
       </div>
@@ -187,8 +229,8 @@ export const ProductDetails: React.FC = () => {
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-10 items-start pb-16 border-b border-[#E8E2D6]">
         {/* Left Column: Image Gallery with Zoom */}
         <div className="lg:col-span-7 flex flex-col-reverse sm:flex-row gap-4">
-          {/* Thumbnails */}
-          <div className="flex sm:flex-col gap-3 overflow-x-auto sm:overflow-visible shrink-0 pb-2 sm:pb-0">
+          {/* Thumbnails (Scrollable on both desktop & mobile) */}
+          <div className="flex sm:flex-col gap-3 overflow-x-auto sm:overflow-y-auto sm:max-h-[650px] shrink-0 pb-2 sm:pb-0 pr-1">
             {product.images.map((img, idx) => (
               <button
                 key={idx}
@@ -237,7 +279,7 @@ export const ProductDetails: React.FC = () => {
           <div>
             {/* Category & SKU */}
             <div className="flex items-center justify-between text-xs text-[#736E66] uppercase tracking-wider font-medium">
-              <span>{product.gender} · {product.category}</span>
+              <span>{product.gender} · {getCategoryLabel(product.category)}</span>
               <span className="font-mono text-[11px]">SKU: {product.sku}</span>
             </div>
 
@@ -246,6 +288,13 @@ export const ProductDetails: React.FC = () => {
               {product.name}
             </h1>
 
+            {/* Short Editorial Summary */}
+            {product.shortSummary && (
+              <p className="text-xs sm:text-sm text-[#5C574F] font-normal leading-relaxed mt-2 italic">
+                &ldquo;{product.shortSummary}&rdquo;
+              </p>
+            )}
+
             {/* Rating Stars & Count */}
             <div className="flex items-center gap-2 mt-2.5 text-xs text-[#524E47]">
               <div className="flex text-[#D49E35]">
@@ -253,13 +302,13 @@ export const ProductDetails: React.FC = () => {
                   <Star
                     key={i}
                     className={`w-4 h-4 ${
-                      i < Math.floor(product.rating) ? 'fill-current' : 'text-slate-300'
+                      product.reviewCount > 0 && i < Math.floor(product.rating) ? 'fill-current' : 'text-slate-300'
                     }`}
                   />
                 ))}
               </div>
-              <span className="font-bold text-[#181818] tabular-nums">{product.rating}</span>
-              <span className="text-[#888073]">({product.reviewCount} customer reviews)</span>
+              {product.reviewCount > 0 && <span className="font-bold text-[#181818] tabular-nums">{product.rating}</span>}
+              <span className="text-[#888073]">{product.reviewCount > 0 ? `(${product.reviewCount} customer review${product.reviewCount === 1 ? '' : 's'})` : '(No reviews yet)'}</span>
             </div>
 
             {/* Price Block */}
@@ -279,7 +328,7 @@ export const ProductDetails: React.FC = () => {
               )}
             </div>
             <p className="text-[11px] text-[#736E66] mt-1">
-              Inclusive of all taxes. Free shipping on orders above ₹1,499.
+              + {gstRateForPrice(product.price)}% GST extra. Free shipping on orders above ₹1,499.
             </p>
           </div>
 
@@ -497,6 +546,109 @@ export const ProductDetails: React.FC = () => {
               <span>100% Genuine Handcrafted</span>
             </div>
           </div>
+
+          {/* Atelier Styling & Fit Concierge (AI Style Advisor) */}
+          <div className="bg-[#F3EFE8] border border-[#E0D8CB] rounded-xl p-4 space-y-3">
+            <div className="flex items-center justify-between">
+              <div className="flex items-center gap-2">
+                <div className="w-6 h-6 rounded-full bg-[#3D4E41] text-white flex items-center justify-center">
+                  <Sparkles className="w-3.5 h-3.5" />
+                </div>
+                <div>
+                  <h4 className="font-editorial text-sm font-bold text-[#181818]">
+                    Atelier Style Concierge
+                  </h4>
+                  <p className="text-[11px] text-[#736E66]">
+                    Outfit pairings & occasion consultation
+                  </p>
+                </div>
+              </div>
+
+              <button
+                type="button"
+                onClick={() => setShowAiConcierge(!showAiConcierge)}
+                className="text-[11px] font-semibold text-[#3D4E41] hover:underline cursor-pointer"
+              >
+                {showAiConcierge ? 'Hide' : 'Ask Stylist'}
+              </button>
+            </div>
+
+            {/* Quick Suggestion Chips */}
+            <div className="flex flex-wrap gap-1.5 pt-0.5">
+              {[
+                'How to style for an evening dinner?',
+                'Which footwear pairs best with this?',
+                'Fabric care for tropical humidity?',
+              ].map((query) => (
+                <button
+                  key={query}
+                  type="button"
+                  onClick={() => {
+                    setAiPrompt(query);
+                    handleConsultStylist(query);
+                  }}
+                  className="px-2.5 py-1 bg-white hover:bg-[#FAF8F5] text-[11px] text-[#2C2B29] border border-[#DDD4C5] rounded-full transition-colors text-left cursor-pointer shadow-2xs"
+                >
+                  {query}
+                </button>
+              ))}
+            </div>
+
+            {/* Question Input Form */}
+            {showAiConcierge && (
+              <form
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  handleConsultStylist();
+                }}
+                className="space-y-2 pt-2 border-t border-[#E8E2D6]"
+              >
+                <div className="flex gap-2">
+                  <input
+                    type="text"
+                    value={aiPrompt}
+                    onChange={(e) => setAiPrompt(e.target.value)}
+                    placeholder="Ask about fits, occasion styling, or accessories..."
+                    className="flex-1 px-3 py-2 bg-white border border-[#D5CBB9] rounded text-xs text-[#181818] placeholder-[#948D81] focus:outline-none focus:border-[#181818]"
+                  />
+                  <button
+                    type="submit"
+                    disabled={aiLoading || !aiPrompt.trim()}
+                    className="px-4 py-2 bg-[#181818] text-white text-xs font-semibold rounded hover:bg-[#2C2C2C] disabled:bg-slate-400 shrink-0 transition-colors cursor-pointer"
+                  >
+                    {aiLoading ? 'Consulting...' : 'Ask'}
+                  </button>
+                </div>
+              </form>
+            )}
+
+            {/* AI Advisor Response Card */}
+            {aiLoading && (
+              <div className="p-3 bg-white/80 rounded border border-[#DDD4C5] flex items-center gap-2 text-xs text-[#524E47]">
+                <div className="w-3.5 h-3.5 border-2 border-[#3D4E41] border-t-transparent rounded-full animate-spin shrink-0" />
+                <span>Consulting StitchwellLane atelier tailoring notes...</span>
+              </div>
+            )}
+
+            {aiAdvice && !aiLoading && (
+              <div className="p-3.5 bg-white rounded-lg border border-[#DDD4C5] shadow-2xs space-y-2 text-xs text-[#2C2B29] leading-relaxed animate-in fade-in">
+                <div className="flex items-center justify-between border-b border-[#F0ECE1] pb-1.5">
+                  <span className="font-semibold text-[10px] uppercase tracking-wider text-[#3D4E41] flex items-center gap-1">
+                    <Sparkles className="w-3 h-3" />
+                    Atelier Stylist Recommendation
+                  </span>
+                  {aiSource === 'gemini' && (
+                    <span className="text-[9px] font-mono bg-blue-50 text-blue-700 px-1.5 py-0.5 rounded font-bold">
+                      Gemini Verified
+                    </span>
+                  )}
+                </div>
+                <div className="text-[#3A3835] font-normal whitespace-pre-line text-[11.5px]">
+                  {aiAdvice}
+                </div>
+              </div>
+            )}
+          </div>
         </div>
       </div>
 
@@ -527,20 +679,47 @@ export const ProductDetails: React.FC = () => {
         {/* Tab Contents */}
         <div className="pt-6">
           {activeTab === 'details' && (
-            <div className="space-y-4 max-w-3xl text-sm text-[#524E47] leading-relaxed">
+            <div className="space-y-5 max-w-3xl text-sm text-[#524E47] leading-relaxed">
               <p>{product.description}</p>
-              <div className="grid grid-cols-2 sm:grid-cols-3 gap-4 pt-3 text-xs">
+
+              {product.fitGuidance && (
+                <div className="p-4 bg-[#F3EFE8] rounded-xl border border-[#E0D8CB] space-y-1">
+                  <h4 className="text-xs font-semibold uppercase tracking-wider text-[#181818] flex items-center gap-1.5">
+                    <Ruler className="w-3.5 h-3.5 text-[#3D4E41]" />
+                    <span>Fit & Silhouette Guidance</span>
+                  </h4>
+                  <p className="text-xs text-[#524E47] leading-relaxed">{product.fitGuidance}</p>
+                </div>
+              )}
+
+              {product.packageInclusions && product.packageInclusions.length > 0 && (
+                <div className="space-y-2 pt-1">
+                  <h4 className="text-xs font-semibold uppercase tracking-wider text-[#181818]">
+                    Package Inclusions
+                  </h4>
+                  <ul className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-xs">
+                    {product.packageInclusions.map((item, idx) => (
+                      <li key={idx} className="flex items-center gap-2 text-[#443F38]">
+                        <Check className="w-3.5 h-3.5 text-emerald-700 shrink-0" />
+                        <span>{item}</span>
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              )}
+
+              <div className="grid grid-cols-2 sm:grid-cols-3 gap-4 pt-3 text-xs border-t border-[#E8E2D6]">
                 <div>
                   <span className="text-[#888073] block uppercase tracking-wider text-[10px]">Occasion</span>
                   <strong className="text-[#181818] capitalize">{product.occasion} Wear</strong>
                 </div>
                 <div>
-                  <span className="text-[#888073] block uppercase tracking-wider text-[10px]">Fit</span>
-                  <strong className="text-[#181818]">Tailored Contemporary Fit</strong>
+                  <span className="text-[#888073] block uppercase tracking-wider text-[10px]">Silhouette</span>
+                  <strong className="text-[#181818]">Tailored Indian Couture</strong>
                 </div>
                 <div>
                   <span className="text-[#888073] block uppercase tracking-wider text-[10px]">Country of Origin</span>
-                  <strong className="text-[#181818]">India (Crafted in Mumbai)</strong>
+                  <strong className="text-[#181818]">India [Atelier & Handcrafted Clusters]</strong>
                 </div>
               </div>
             </div>
@@ -571,13 +750,13 @@ export const ProductDetails: React.FC = () => {
           {activeTab === 'shipping' && (
             <div className="space-y-3 max-w-3xl text-xs text-[#524E47] leading-relaxed">
               <p>
-                <strong>Delivery Timelines:</strong> Standard shipping is 2–4 business days across metro cities in India. Express delivery (next-day or 48 hours) is available at checkout for ₹149.
+                <strong>Dispatch & Delivery:</strong> Inspected, hand-steamed, and dispatched within {BRAND_CONFIG.policies.dispatchWindow}. Estimated delivery is {BRAND_CONFIG.policies.estimatedDeliveryMetro} in major metro cities and {BRAND_CONFIG.policies.estimatedDeliveryRestOfIndia} across the rest of India.
               </p>
               <p>
-                <strong>Shipping Charges:</strong> Free shipping is automatically applied to all orders above ₹1,499. Orders below ₹1,499 incur a flat ₹99 shipping fee.
+                <strong>Shipping Charges:</strong> Complimentary standard shipping is automatically applied to all domestic orders of ₹{BRAND_CONFIG.policies.freeShippingThreshold.toLocaleString('en-IN')} or above. Orders below this threshold incur a flat ₹{BRAND_CONFIG.policies.standardShippingFee} handling fee.
               </p>
               <p>
-                <strong>7-Day Returns & Exchanges:</strong> If the fit is not ideal, you can initiate a return or size exchange within 7 days of delivery through your Account or our Support team. Doorstep reverse pickup is arranged at no extra charge.
+                <strong>{BRAND_CONFIG.policies.returnWindowDays}-Day Store Exchange:</strong> To exchange a garment, please bring it to our store yourself within {BRAND_CONFIG.policies.returnWindowDays} calendar days of delivery along with your order ID or invoice. Once checked by our team, we will replace it.
               </p>
             </div>
           )}

@@ -1,15 +1,41 @@
 import React, { useState, useEffect } from 'react';
-import { Search, Package, CheckCircle2, Clock, Truck, ShieldCheck, MapPin, AlertCircle } from 'lucide-react';
+import { Search, Package, CheckCircle2, Clock, Truck, ShieldCheck, MapPin, AlertCircle, FileText, Download } from 'lucide-react';
 import { useShop } from '../context/ShopContext';
 import { Order } from '../types';
+import { InvoiceModal } from './InvoiceModal';
 
 export const OrderTracking: React.FC = () => {
   const { routeParams } = useShop();
   const [orderId, setOrderId] = useState(routeParams.orderId || 'SWL-2026-98124');
-  const [contact, setContact] = useState(routeParams.contact || 'kabir.s@example.com');
+  const [contact, setContact] = useState(routeParams.contact || 'aarav.m@example.com');
   const [order, setOrder] = useState<Order | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
+  const [showInvoiceModal, setShowInvoiceModal] = useState(false);
+  const [downloadingPdf, setDownloadingPdf] = useState(false);
+
+  const handleDownloadPdf = async () => {
+    if (!order) return;
+    setDownloadingPdf(true);
+    try {
+      const url = `/api/orders/${encodeURIComponent(order.id)}/invoice/pdf?contact=${encodeURIComponent(contact)}`;
+      const res = await fetch(url);
+      if (!res.ok) throw new Error('Failed to download invoice PDF');
+      const blob = await res.blob();
+      const downloadUrl = window.URL.createObjectURL(blob);
+      const link = document.createElement('a');
+      link.href = downloadUrl;
+      link.download = `StitchwellLane-Invoice-${order.invoiceNumber || order.id}.pdf`;
+      document.body.appendChild(link);
+      link.click();
+      document.body.removeChild(link);
+      window.URL.revokeObjectURL(downloadUrl);
+    } catch (e: any) {
+      alert(e.message || 'Error downloading PDF');
+    } finally {
+      setDownloadingPdf(false);
+    }
+  };
 
   const fetchTrack = async (targetId: string, targetContact: string) => {
     if (!targetId || !targetContact) return;
@@ -41,7 +67,7 @@ export const OrderTracking: React.FC = () => {
       fetchTrack(routeParams.orderId, routeParams.contact);
     } else {
       // Preload the demo order so user can see it in action immediately
-      fetchTrack('SWL-2026-98124', 'kabir.s@example.com');
+      fetchTrack('SWL-2026-98124', 'aarav.m@example.com');
     }
   }, [routeParams.orderId, routeParams.contact]);
 
@@ -143,16 +169,41 @@ export const OrderTracking: React.FC = () => {
               </p>
             </div>
 
-            <div className="text-left md:text-right">
-              <span className="text-[10px] font-semibold uppercase tracking-wider text-[#736E66]">
-                Estimated Delivery
-              </span>
-              <p className="text-base font-bold text-[#181818] mt-0.5">
-                {order.estimatedDeliveryDate}
-              </p>
-              <span className="text-[11px] text-[#2F5233] font-medium">
-                {order.paymentMethod === 'razorpay' ? 'Prepaid (Razorpay)' : 'Cash on Delivery (₹' + order.total.toLocaleString('en-IN') + ')'}
-              </span>
+            <div className="flex flex-col sm:flex-row items-start sm:items-center gap-3">
+              <div className="text-left md:text-right">
+                <span className="text-[10px] font-semibold uppercase tracking-wider text-[#736E66]">
+                  Estimated Delivery
+                </span>
+                <p className="text-base font-bold text-[#181818] mt-0.5">
+                  {order.estimatedDeliveryDate}
+                </p>
+                <span className="text-[11px] text-[#2F5233] font-medium block">
+                  {order.paymentMethod === 'razorpay' ? 'Prepaid (Razorpay)' : 'Cash on Delivery (₹' + order.total.toLocaleString('en-IN') + ')'}
+                </span>
+                {order.invoiceNumber && (
+                  <span className="text-[10px] font-mono text-[#8F774B] block mt-0.5">
+                    Inv: {order.invoiceNumber}
+                  </span>
+                )}
+              </div>
+
+              <div className="flex items-center gap-2 mt-2 sm:mt-0">
+                <button
+                  onClick={() => setShowInvoiceModal(true)}
+                  className="px-3 py-2 bg-[#8F774B] text-white hover:bg-[#7D663E] text-xs font-semibold rounded flex items-center gap-1.5 transition-colors"
+                >
+                  <FileText className="w-3.5 h-3.5" />
+                  <span>Invoice</span>
+                </button>
+                <button
+                  onClick={handleDownloadPdf}
+                  disabled={downloadingPdf}
+                  className="px-3 py-2 bg-[#181818] text-white hover:bg-[#2C2C2C] text-xs font-semibold rounded flex items-center gap-1.5 transition-colors disabled:opacity-50"
+                >
+                  <Download className="w-3.5 h-3.5" />
+                  <span>{downloadingPdf ? '...' : 'PDF'}</span>
+                </button>
+              </div>
             </div>
           </div>
 
@@ -241,6 +292,14 @@ export const OrderTracking: React.FC = () => {
             </div>
           </div>
         </div>
+      )}
+
+      {showInvoiceModal && order && (
+        <InvoiceModal
+          orderId={order.id}
+          customerEmail={order.customer.email}
+          onClose={() => setShowInvoiceModal(false)}
+        />
       )}
     </div>
   );

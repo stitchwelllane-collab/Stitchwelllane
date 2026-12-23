@@ -12,10 +12,14 @@ import {
   ShoppingBag,
   Check,
   AlertCircle,
+  FileText,
+  Download,
 } from 'lucide-react';
 import { useShop } from '../context/ShopContext';
 import { Order, ShippingAddress } from '../types';
 import { INDIAN_STATES } from '../data/initialProducts';
+import { BRAND_CONFIG } from '../data/brandConfig';
+import { InvoiceModal } from './InvoiceModal';
 
 export const AccountView: React.FC = () => {
   const {
@@ -48,6 +52,36 @@ export const AccountView: React.FC = () => {
   const [returnOrderId, setReturnOrderId] = useState<string | null>(null);
   const [returnReason, setReturnReason] = useState('Need a different size');
   const [returnSuccess, setReturnSuccess] = useState(false);
+
+  // Invoice modal & download state
+  const [selectedInvoiceOrder, setSelectedInvoiceOrder] = useState<Order | null>(null);
+  const [downloadingOrderId, setDownloadingOrderId] = useState<string | null>(null);
+
+  const handleDownloadInvoicePdf = async (order: Order) => {
+    setDownloadingOrderId(order.id);
+    try {
+      const url = `/api/orders/${encodeURIComponent(order.id)}/invoice/pdf?email=${encodeURIComponent(
+        order.customer.email
+      )}`;
+      const res = await fetch(url);
+      if (!res.ok) {
+        throw new Error('Failed to download invoice PDF.');
+      }
+      const blob = await res.blob();
+      const downloadUrl = window.URL.createObjectURL(blob);
+      const link = document.createElement('a');
+      link.href = downloadUrl;
+      link.download = `StitchwellLane-Invoice-${order.id}.pdf`;
+      document.body.appendChild(link);
+      link.click();
+      document.body.removeChild(link);
+      window.URL.revokeObjectURL(downloadUrl);
+    } catch (err: any) {
+      alert(err.message || 'Error downloading PDF');
+    } finally {
+      setDownloadingOrderId(null);
+    }
+  };
 
   useEffect(() => {
     if (routeParams.tab) {
@@ -263,6 +297,14 @@ export const AccountView: React.FC = () => {
                         </div>
                         <div>
                           <span className="text-[#888073] block text-[10px] uppercase tracking-wider">
+                            Invoice No
+                          </span>
+                          <span className="font-mono font-bold text-xs text-[#8F774B]">
+                            {order.invoiceNumber || `INV-2026-${order.id.replace('SWL-2026-', '')}`}
+                          </span>
+                        </div>
+                        <div>
+                          <span className="text-[#888073] block text-[10px] uppercase tracking-wider">
                             Placed On
                           </span>
                           <span className="font-medium text-[#181818]">
@@ -271,6 +313,26 @@ export const AccountView: React.FC = () => {
                               month: 'short',
                               year: 'numeric',
                             })}
+                          </span>
+                        </div>
+                        <div>
+                          <span className="text-[#888073] block text-[10px] uppercase tracking-wider">
+                            Payment
+                          </span>
+                          <span
+                            className={`px-2 py-0.5 rounded text-[10px] font-semibold ${
+                              order.paymentMethod === 'cod'
+                                ? order.paymentStatus === 'paid'
+                                  ? 'bg-emerald-100 text-emerald-800'
+                                  : 'bg-amber-100 text-amber-800'
+                                : 'bg-emerald-100 text-emerald-800'
+                            }`}
+                          >
+                            {order.paymentMethod === 'cod'
+                              ? order.paymentStatus === 'paid'
+                                ? 'COD · Paid'
+                                : 'COD · Payable'
+                              : 'Online · Paid'}
                           </span>
                         </div>
                         <div>
@@ -328,7 +390,24 @@ export const AccountView: React.FC = () => {
                           {order.trackingNumber && ` (AWB: ${order.trackingNumber})`}
                         </div>
 
-                        <div className="flex items-center gap-2">
+                        <div className="flex items-center gap-2 flex-wrap">
+                          <button
+                            onClick={() => handleDownloadInvoicePdf(order)}
+                            disabled={downloadingOrderId === order.id}
+                            className="px-3.5 py-1.5 bg-[#181818] text-white hover:bg-[#2C2C2C] text-xs rounded font-medium flex items-center gap-1.5 transition-colors disabled:opacity-50 cursor-pointer"
+                          >
+                            <Download className="w-3.5 h-3.5" />
+                            <span>{downloadingOrderId === order.id ? 'Downloading PDF...' : 'Download Invoice (PDF)'}</span>
+                          </button>
+
+                          <button
+                            onClick={() => setSelectedInvoiceOrder(order)}
+                            className="px-3.5 py-1.5 bg-[#8F774B] text-white hover:bg-[#7D663E] text-xs rounded font-medium flex items-center gap-1.5 transition-colors cursor-pointer"
+                          >
+                            <FileText className="w-3.5 h-3.5" />
+                            <span>View Invoice</span>
+                          </button>
+
                           <button
                             onClick={() =>
                               navigate('tracking', {
@@ -336,7 +415,7 @@ export const AccountView: React.FC = () => {
                                 contact: order.customer.email,
                               })
                             }
-                            className="px-3 py-1.5 bg-[#181818] text-white text-xs rounded hover:bg-[#2C2C2C] flex items-center gap-1"
+                            className="px-3 py-1.5 border border-[#D5CBB9] text-[#181818] hover:bg-[#F3EFE8] text-xs rounded flex items-center gap-1"
                           >
                             <span>Track Package</span>
                             <ExternalLink className="w-3 h-3" />
@@ -646,15 +725,24 @@ export const AccountView: React.FC = () => {
           <div className="bg-[#FAF8F5] border border-[#E8E2D6] w-full max-w-md rounded-xl p-6 shadow-2xl space-y-4">
             <div className="flex justify-between items-center pb-2 border-b border-[#E8E2D6]">
               <h3 className="font-editorial text-lg font-bold text-[#181818]">
-                Request 7-Day Doorstep Return / Exchange
+                Request {BRAND_CONFIG.policies.returnWindowDays}-Day Store Return / Exchange
               </h3>
               <button onClick={() => setReturnOrderId(null)} className="text-[#181818]">✕</button>
             </div>
 
             {returnSuccess ? (
-              <div className="p-4 bg-emerald-50 text-emerald-800 text-xs rounded border border-emerald-200 text-center space-y-1">
-                <p className="font-semibold">Return request approved!</p>
-                <p>Our courier partner will arrange doorstep pickup within 2 business days.</p>
+              <div className="p-4 bg-emerald-50 text-emerald-800 text-xs rounded border border-emerald-200 space-y-2">
+                <p className="font-semibold">Exchange request registered!</p>
+                <p>
+                  Please bring your unworn garment along with your Order ID or invoice to our store within{' '}
+                  {BRAND_CONFIG.policies.returnWindowDays} calendar days of delivery. Once our team checks that it
+                  meets our eligibility criteria, we will replace it.
+                </p>
+                <div className="pt-1 border-t border-emerald-200/80 space-y-0.5 text-[11px]">
+                  <p><span className="font-semibold">Store address:</span> {BRAND_CONFIG.store.address}</p>
+                  <p><span className="font-semibold">Store hours:</span> {BRAND_CONFIG.store.hours}</p>
+                  <p><span className="font-semibold">Helpline / WhatsApp:</span> {BRAND_CONFIG.store.phone}</p>
+                </div>
               </div>
             ) : (
               <form onSubmit={handleSubmitReturn} className="space-y-3 text-xs">
@@ -690,6 +778,14 @@ export const AccountView: React.FC = () => {
             )}
           </div>
         </div>
+      )}
+      {/* Invoice View Modal */}
+      {selectedInvoiceOrder && (
+        <InvoiceModal
+          orderId={selectedInvoiceOrder.id}
+          customerEmail={selectedInvoiceOrder.customer.email}
+          onClose={() => setSelectedInvoiceOrder(null)}
+        />
       )}
     </div>
   );

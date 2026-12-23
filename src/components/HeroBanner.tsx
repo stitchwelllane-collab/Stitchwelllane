@@ -1,9 +1,13 @@
 import React from 'react';
 import { ArrowRight, Sparkles, ShieldCheck, RefreshCw, Truck } from 'lucide-react';
 import { useShop } from '../context/ShopContext';
+import { useShowcase } from '../hooks/useShowcase';
+import { BRAND_CONFIG } from '../data/brandConfig';
 
 export const HeroBanner: React.FC = () => {
-  const { navigate, setShopFilters } = useShop();
+  const { navigate, setShopFilters, products } = useShop();
+  const heroProduct = useShowcase(1)[0];
+  const fromPrice = products.length ? Math.min(...products.map((p) => p.price)) : 0;
 
   const handleShop = (gender?: string) => {
     if (gender) {
@@ -18,53 +22,50 @@ export const HeroBanner: React.FC = () => {
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 lg:gap-12 items-center">
           {/* Left Text Column */}
           <div className="lg:col-span-6 flex flex-col justify-center space-y-6">
-            <div className="flex items-center gap-2 text-xs font-semibold tracking-[0.2em] uppercase text-[#3D4E41]">
-              <Sparkles className="w-3.5 h-3.5" />
-              <span>Autumn / Winter Atelier 2026</span>
+            <div className="inline-flex items-center gap-2 self-start bg-[#EFE9DF] border border-[#D5CBB9] px-3 py-1 rounded-full text-xs font-semibold tracking-[0.12em] uppercase text-[#181818]">
+              <span className="font-editorial font-bold text-[11px] px-1.5 py-0.5 rounded bg-[#181818] text-[#FAF8F5] tracking-wider">SL</span>
+              <Sparkles className="w-3.5 h-3.5 text-[#3D4E41]" />
+              <span>Stitchwelllane · Festive Atelier & Couture</span>
             </div>
 
             <h1 className="text-4xl sm:text-5xl lg:text-6xl font-editorial font-bold text-[#181818] tracking-tight leading-[1.08] [text-wrap:balance]">
-              Style That Feels Like You.
+              Stitchwelllane
+              <span className="block text-2xl sm:text-3xl lg:text-4xl font-normal text-[#555047] mt-1.5">
+                Style That Feels Like You.
+              </span>
             </h1>
 
             <p className="text-base sm:text-lg text-[#555047] font-normal leading-relaxed max-w-xl">
-              Discover timeless essentials and contemporary styles, thoughtfully curated for every occasion. Crafted with pure French flax, organic Supima cotton, and handloom silks across India.
+              Discover timeless celebratory silhouettes — handcrafted sequin anarkalis, mulberry silk velvet kurtas, and regal zari sharara sets. Thoughtfully tailored for celebrations and quiet modern poise.
             </p>
 
             {/* CTAs */}
             <div className="flex flex-wrap items-center gap-3 pt-2">
               <button
-                onClick={() => handleShop('men')}
+                onClick={() => handleShop('women')}
                 className="px-6 py-3.5 bg-[#181818] text-[#FAF8F5] text-sm font-medium rounded hover:bg-[#2F2E2C] transition-colors whitespace-nowrap shadow-sm flex items-center gap-2 group cursor-pointer"
               >
-                <span>Shop Men</span>
+                <span>Shop Festive Collection</span>
                 <ArrowRight className="w-4 h-4 group-hover:translate-x-1 transition-transform" />
               </button>
 
               <button
-                onClick={() => handleShop('women')}
+                onClick={() => navigate('our-work')}
                 className="px-6 py-3.5 bg-white text-[#181818] border border-[#D5CBB9] text-sm font-medium rounded hover:bg-[#F3EFE8] transition-colors whitespace-nowrap shadow-xs cursor-pointer"
               >
-                Shop Women
-              </button>
-
-              <button
-                onClick={() => handleShop()}
-                className="px-5 py-3.5 text-[#3D4E41] hover:text-[#181818] text-sm font-medium hover:underline whitespace-nowrap cursor-pointer"
-              >
-                Explore Collection &rarr;
+                Our Craft & Process &rarr;
               </button>
             </div>
 
             {/* Subtle Brand Trust Micro-Strip */}
             <div className="pt-6 border-t border-[#E8E2D6] grid grid-cols-3 gap-4 text-xs text-[#635E54]">
               <div>
-                <p className="font-semibold text-[#181818]">100% Natural</p>
-                <p className="text-[11px] text-[#7A746B] mt-0.5">Normandy flax & silks</p>
+                <p className="font-semibold text-[#181818]">Authentic Craft</p>
+                <p className="text-[11px] text-[#7A746B] mt-0.5">Zari, Brocade & Chikankari</p>
               </div>
               <div>
-                <p className="font-semibold text-[#181818]">Tailored Cut</p>
-                <p className="text-[11px] text-[#7A746B] mt-0.5">Engineered Indian fits</p>
+                <p className="font-semibold text-[#181818]">Tailored Grace</p>
+                <p className="text-[11px] text-[#7A746B] mt-0.5">With seam margin ease</p>
               </div>
               <div>
                 <p className="font-semibold text-[#181818]">Complimentary</p>
@@ -76,18 +77,18 @@ export const HeroBanner: React.FC = () => {
           {/* Right Editorial Visual Column */}
           <div className="lg:col-span-6 relative">
             <div className="relative aspect-[16/10] sm:aspect-[4/3] rounded-lg overflow-hidden bg-[#E2DACB] shadow-lg border border-[#DDD4C5]">
-              <img
-                src="/src/assets/images/hero_fashion_editorial_1792179895668.jpg"
-                alt="StitchwellLane contemporary fashion collection for men and women"
+              {heroProduct && <img
+                src={heroProduct.images[0]}
+                alt="StitchwellLane festive couture collection"
                 referrerPolicy="no-referrer"
                 className="w-full h-full object-cover object-top hover:scale-[1.02] transition-transform duration-700 ease-out"
-              />
+              />}
               <div className="absolute bottom-4 left-4 right-4 bg-[#FAF8F5]/90 backdrop-blur-md p-3.5 rounded border border-white/40 flex items-center justify-between text-xs">
                 <div>
-                  <span className="font-medium text-[#181818]">The Minimalist Autumn Wardrobe</span>
-                  <span className="block text-[11px] text-[#6E685C]">Tailored double-breasted linen & fluid drapery</span>
+                  <span className="font-medium text-[#181818]">The Festive Atelier Collection</span>
+                  <span className="block text-[11px] text-[#6E685C]">Handcrafted Fendi Crush, Velvet & Georgette Sets</span>
                 </div>
-                <span className="font-semibold text-[#3D4E41] tabular-nums">From ₹3,499</span>
+                {fromPrice > 0 && <span className="font-semibold text-[#3D4E41] tabular-nums">From ₹{fromPrice.toLocaleString('en-IN')}</span>}
               </div>
             </div>
           </div>
@@ -103,7 +104,7 @@ export const HeroBanner: React.FC = () => {
           </div>
           <div className="flex items-center gap-2">
             <RefreshCw className="w-4 h-4 text-[#3D4E41]" />
-            <span>7-Day Easy Doorstep Exchanges</span>
+            <span>{BRAND_CONFIG.policies.returnWindowDays}-Day Easy Store Exchange</span>
           </div>
           <div className="flex items-center gap-2">
             <ShieldCheck className="w-4 h-4 text-[#3D4E41]" />

@@ -2,6 +2,8 @@ import React, { useState } from 'react';
 import { Heart, Eye, ShoppingBag, Star, Check } from 'lucide-react';
 import { Product } from '../types';
 import { useShop } from '../context/ShopContext';
+import { gstRateForPrice } from '../data/tax';
+import { getCategoryLabel } from '../data/categories';
 
 interface ProductCardProps {
   product: Product;
@@ -150,16 +152,16 @@ export const ProductCard: React.FC<ProductCardProps> = ({ product }) => {
       </div>
 
       {/* Info Slot */}
-      <div className="p-4 flex flex-col flex-1 justify-between">
+      <div className="p-4 flex flex-col flex-1">
         <div>
           {/* Metadata: Category & Rating */}
           <div className="flex items-center justify-between text-[11px] text-[#736E66] uppercase tracking-wider mb-1 font-medium">
-            <span>{product.category}</span>
-            <div className="flex items-center gap-1 normal-case text-[#2C2B29]">
+            <span>{getCategoryLabel(product.category)}</span>
+            {product.reviewCount > 0 && <div className="flex items-center gap-1 normal-case text-[#2C2B29]">
               <Star className="w-3 h-3 fill-[#D49E35] text-[#D49E35]" />
               <span className="font-semibold tabular-nums">{product.rating}</span>
               <span className="text-[#8C8578]">({product.reviewCount})</span>
-            </div>
+            </div>}
           </div>
 
           {/* Product Name */}
@@ -168,26 +170,14 @@ export const ProductCard: React.FC<ProductCardProps> = ({ product }) => {
           </h3>
 
           <p className="text-xs text-[#736E66] mt-0.5 line-clamp-1">
-            {product.fabricComposition}
+            {product.shortSummary || product.fabricComposition}
           </p>
         </div>
 
-        {/* Color Swatches and Price */}
-        <div className="mt-3 pt-2.5 border-t border-[#F0ECE1] flex items-center justify-between">
-          {/* Colors */}
-          <div className="flex items-center gap-1.5">
-            {product.colors.map((c) => (
-              <span
-                key={c.name}
-                title={c.name}
-                className="w-3.5 h-3.5 rounded-full border border-black/15 shrink-0"
-                style={{ backgroundColor: c.hex }}
-              />
-            ))}
-          </div>
-
+        {/* Price and Color Swatches */}
+        <div className="mt-3 pt-2.5 border-t border-[#F0ECE1] flex flex-col">
           {/* INR Price */}
-          <div className="flex items-baseline gap-1.5">
+          <div className="flex items-baseline gap-1.5 flex-wrap">
             <span className="text-sm font-bold text-[#181818] tabular-nums">
               ₹{product.price.toLocaleString('en-IN')}
             </span>
@@ -196,6 +186,22 @@ export const ProductCard: React.FC<ProductCardProps> = ({ product }) => {
                 ₹{product.originalPrice.toLocaleString('en-IN')}
               </span>
             )}
+          </div>
+          <span className="text-[11px] text-[#736E66] mt-0.5">
+            + {gstRateForPrice(product.price)}% GST extra
+          </span>
+
+          {/* Colors */}
+          <div className="mt-2.5 flex flex-wrap items-center gap-1.5 min-h-[14px]">
+            {product.colors.map((c) => (
+              <span
+                key={c.name}
+                title={c.name}
+                aria-label={c.name}
+                className="w-3.5 h-3.5 rounded-full border border-black/15 shrink-0"
+                style={{ backgroundColor: c.hex }}
+              />
+            ))}
           </div>
         </div>
       </div>

@@ -1,4 +1,6 @@
 import React, { useState } from 'react';
+import { calculateOrderSummary, STANDARD_SHIPPING_FEE } from '../data/tax';
+import { BRAND_CONFIG } from '../data/brandConfig';
 import {
   Check,
   ChevronRight,
@@ -11,10 +13,13 @@ import {
   Package,
   Calendar,
   AlertCircle,
+  FileText,
+  Download,
+  RotateCcw,
 } from 'lucide-react';
 import { useShop } from '../context/ShopContext';
 import { INDIAN_STATES } from '../data/initialProducts';
-import { RazorpayModal } from './RazorpayModal';
+import { InvoiceModal } from './InvoiceModal';
 import { Order } from '../types';
 
 export const Checkout: React.FC = () => {
@@ -23,6 +28,8 @@ export const Checkout: React.FC = () => {
     cartSubtotal,
     appliedCoupon,
     discountAmount,
+    syncValidatedCoupon,
+    removeCoupon,
     clearCart,
     navigate,
     activeUser,
@@ -48,19 +55,78 @@ export const Checkout: React.FC = () => {
   const [paymentMethod, setPaymentMethod] = useState<'razorpay' | 'cod'>('razorpay');
 
   // Razorpay Gateway Flow State
-  const [showRazorpayModal, setShowRazorpayModal] = useState(false);
-  const [razorpayServerOrderId, setRazorpayServerOrderId] = useState('');
   const [isPlacingOrder, setIsPlacingOrder] = useState(false);
   const [errorMessage, setErrorMessage] = useState('');
+  const [showInvoiceModal, setShowInvoiceModal] = useState(false);
+  const [isDownloadingPdf, setIsDownloadingPdf] = useState(false);
+  const [paymentFailure, setPaymentFailure] = useState<{
+    orderId?: string;
+    paymentId?: string;
+    code?: string;
+    description?: string;
+  } | null>(null);
 
-  // Calculations
-  const FREE_SHIPPING_THRESHOLD = 1499;
-  const isFreeStandard = cartSubtotal >= FREE_SHIPPING_THRESHOLD;
-  const standardShippingFee = isFreeStandard ? 0 : 99;
-  const shippingFee = deliveryMethod === 'express' ? 149 : standardShippingFee;
-  const taxableAmount = Math.max(0, cartSubtotal - discountAmount);
-  const taxes = Math.round(taxableAmount * 0.05); // 5% GST
-  const finalTotal = taxableAmount + shippingFee + taxes;
+  // Helper to ensure official Razorpay script is dynamically loaded
+  const loadRazorpayScript = (): Promise<boolean> => {
+    return new Promise((resolve) => {
+      if (typeof window !== 'undefined' && (window as any).Razorpay) {
+        resolve(true);
+        return;
+      }
+      const existing = document.querySelector('script[src*="checkout.razorpay.com"]');
+      if (existing) {
+        existing.addEventListener('load', () => resolve(true));
+        existing.addEventListener('error', () => resolve(false));
+        setTimeout(() => resolve(Boolean((window as any).Razorpay)), 600);
+        return;
+      }
+      const script = document.createElement('script');
+      script.src = 'https://checkout.razorpay.com/v1/checkout.js';
+      script.async = true;
+      script.onload = () => resolve(true);
+      script.onerror = () => resolve(false);
+      document.body.appendChild(script);
+    });
+  };
+
+  // Reliable PDF Invoice Downloader
+  const handleDownloadInvoicePdf = async (order: Order) => {
+    setIsDownloadingPdf(true);
+    try {
+      const url = `/api/orders/${encodeURIComponent(order.id)}/invoice/pdf?email=${encodeURIComponent(
+        order.customer.email
+      )}`;
+      const res = await fetch(url);
+      if (!res.ok) {
+        throw new Error('Failed to download invoice PDF from server');
+      }
+      const blob = await res.blob();
+      const downloadUrl = window.URL.createObjectURL(blob);
+      const link = document.createElement('a');
+      link.href = downloadUrl;
+      const cleanId = order.id.replace(/[^a-zA-Z0-9-]/g, '');
+      link.download = `StitchwellLane-Invoice-${cleanId}.pdf`;
+      document.body.appendChild(link);
+      link.click();
+      document.body.removeChild(link);
+      window.URL.revokeObjectURL(downloadUrl);
+    } catch (e: any) {
+      alert(e.message || 'Error downloading PDF');
+    } finally {
+      setIsDownloadingPdf(false);
+    }
+  };
+
+  // Calculations (shared ex-GST calculation helper)
+  const summary = calculateOrderSummary(
+    cart.map((it) => ({ price: it.product.price, quantity: it.quantity })),
+    discountAmount,
+    deliveryMethod
+  );
+  const standardShippingFee = summary.isFreeStandard ? 0 : STANDARD_SHIPPING_FEE;
+  const shippingFee = summary.shippingFee;
+  const taxes = summary.taxes;
+  const finalTotal = summary.total;
 
   // Validation
   const validateStep1 = () => {
@@ -87,20 +153,65 @@ export const Checkout: React.FC = () => {
     setCurrentStep((prev) => (Math.min(5, prev + 1) as any));
   };
 
-  // Place Order handler
+  // Place Order handler with official Razorpay Standard Checkout & resilient fallbacks
   const handleInitiateOrder = async () => {
     setErrorMessage('');
+    setPaymentFailure(null);
     setIsPlacingOrder(true);
+
+    // Re-validate applied coupon against live server-side IST time before payment/order placement
+    let effectiveTotal = finalTotal;
+    if (appliedCoupon) {
+      try {
+        const couponRes = await fetch('/api/coupons/validate', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            code: appliedCoupon.code,
+            subtotal: cartSubtotal,
+          }),
+        });
+        const couponData = await couponRes.json().catch(() => ({}));
+        if (!couponRes.ok || !couponData.valid || !couponData.coupon) {
+          removeCoupon();
+          setErrorMessage(
+            `${couponData.error || `Coupon ${appliedCoupon.code} is no longer valid.`} Please review your updated order total and try again.`
+          );
+          setIsPlacingOrder(false);
+          return;
+        }
+        const validatedDiscount = Math.max(0, Math.min(Number(couponData.discountAmount) || 0, cartSubtotal));
+        syncValidatedCoupon(couponData.coupon, validatedDiscount);
+        // Recompute using shared production slab-based GST helper (never flat 5%)
+        const refreshedSummary = calculateOrderSummary(
+          cart.map((it) => ({ price: it.product.price, quantity: it.quantity })),
+          validatedDiscount,
+          deliveryMethod
+        );
+        effectiveTotal = refreshedSummary.total;
+      } catch {
+        setErrorMessage('Could not verify coupon validity at this time. Please try again.');
+        setIsPlacingOrder(false);
+        return;
+      }
+    }
 
     if (paymentMethod === 'razorpay') {
       try {
-        // Request backend server-side Razorpay order
+        // Request backend server-side Razorpay order with real items & calculations
         const res = await fetch('/api/razorpay/create-order', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
-            amount: finalTotal,
-            currency: 'INR',
+            items: cart.map((item) => ({
+              product: { id: item.product.id },
+              size: item.size,
+              color: item.color,
+              quantity: item.quantity,
+            })),
+            couponCode: appliedCoupon?.code,
+            deliveryMethod,
+            amount: effectiveTotal,
             notes: {
               customer_name: customerName,
               customer_email: customerEmail,
@@ -110,9 +221,110 @@ export const Checkout: React.FC = () => {
 
         const orderData = await res.json();
         if (res.ok && orderData.id) {
-          setRazorpayServerOrderId(orderData.id);
-          setShowRazorpayModal(true);
-          setIsPlacingOrder(false);
+          // Guarantee Razorpay SDK script is loaded
+          const sdkLoaded = await loadRazorpayScript();
+
+          if (!sdkLoaded || typeof window === 'undefined' || !(window as any).Razorpay) {
+            setErrorMessage('Unable to load official Razorpay Checkout SDK. Please check your internet connection or browser ad blocker.');
+            setIsPlacingOrder(false);
+            return;
+          }
+
+          const rzp = new (window as any).Razorpay({
+            key: orderData.keyId,
+            amount: orderData.amount,
+            currency: orderData.currency || 'INR',
+            name: 'StitchwellLane',
+            description: 'Luxury Tailored Garment Order',
+            order_id: orderData.id,
+            image: '/src/assets/images/stitchwell_lane_logo.jpg',
+            handler: async (resp: any) => {
+              try {
+                const verifyRes = await fetch('/api/razorpay/verify', {
+                  method: 'POST',
+                  headers: { 'Content-Type': 'application/json' },
+                  body: JSON.stringify({
+                    razorpay_order_id: resp.razorpay_order_id,
+                    razorpay_payment_id: resp.razorpay_payment_id,
+                    razorpay_signature: resp.razorpay_signature,
+                  }),
+                });
+                const verifyData = await verifyRes.json();
+                if (verifyRes.ok && verifyData.verified) {
+                  setPaymentFailure(null);
+                  await submitOrderToBackend('paid', resp.razorpay_payment_id, resp.razorpay_order_id);
+                } else {
+                  setErrorMessage(verifyData.error || 'Payment signature verification failed.');
+                  setIsPlacingOrder(false);
+                }
+              } catch {
+                setErrorMessage('Failed to verify payment with server.');
+                setIsPlacingOrder(false);
+              }
+            },
+            modal: {
+              ondismiss: () => {
+                setIsPlacingOrder(false);
+                fetch('/api/razorpay/payment-failed', {
+                  method: 'POST',
+                  headers: { 'Content-Type': 'application/json' },
+                  body: JSON.stringify({
+                    razorpay_order_id: orderData.id,
+                    error_code: 'CANCELLED_BY_CUSTOMER',
+                    error_description: 'Customer dismissed payment gateway window without completing payment.',
+                    customer: { name: customerName, email: customerEmail, phone: customerPhone },
+                    amount: finalTotal,
+                  }),
+                }).catch(() => {});
+              },
+            },
+            prefill: {
+              name: customerName,
+              email: customerEmail,
+              contact: customerPhone,
+            },
+            notes: {
+              shipping_address: `${street}, ${city}, ${state} - ${pincode}`,
+            },
+            theme: {
+              color: '#344036',
+            },
+          });
+
+          rzp.on('payment.failed', async function (response: any) {
+            const err = response.error || {};
+            const failureInfo = {
+              orderId: err.metadata?.order_id || orderData.id,
+              paymentId: err.metadata?.payment_id,
+              code: err.code || 'PAYMENT_FAILED',
+              description: err.description || err.reason || 'Payment transaction failed or was declined by your bank/UPI provider.',
+            };
+            setPaymentFailure(failureInfo);
+            setIsPlacingOrder(false);
+
+            // Notify server about failed payment attempt for logging and admin tracking
+            try {
+              await fetch('/api/razorpay/payment-failed', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({
+                  razorpay_order_id: failureInfo.orderId,
+                  razorpay_payment_id: failureInfo.paymentId,
+                  error_code: failureInfo.code,
+                  error_description: failureInfo.description,
+                  error_source: err.source,
+                  error_step: err.step,
+                  error_reason: err.reason,
+                  customer: { name: customerName, email: customerEmail, phone: customerPhone },
+                  amount: finalTotal,
+                }),
+              });
+            } catch {
+              // Ignore error logging failure
+            }
+          });
+
+          rzp.open();
         } else {
           setErrorMessage(orderData.error || 'Failed to initialize Razorpay payment');
           setIsPlacingOrder(false);
@@ -151,19 +363,14 @@ export const Checkout: React.FC = () => {
           pincode,
         },
         items: cart.map((item) => ({
-          product: item.product,
+          product: { id: item.product.id },
           size: item.size,
           color: item.color,
           quantity: item.quantity,
           unitPrice: item.product.price,
         })),
-        subtotal: cartSubtotal,
-        discount: discountAmount,
         couponApplied: appliedCoupon?.code,
         deliveryMethod,
-        shippingFee,
-        taxes,
-        total: finalTotal,
         paymentMethod,
         paymentStatus,
         razorpayPaymentId: paymentId,
@@ -187,12 +394,7 @@ export const Checkout: React.FC = () => {
       setErrorMessage('Failed to record order. Please reach out to customer care.');
     } finally {
       setIsPlacingOrder(false);
-      setShowRazorpayModal(false);
     }
-  };
-
-  const handleRazorpaySuccess = async (paymentId: string, orderId: string) => {
-    await submitOrderToBackend('paid', paymentId, orderId);
   };
 
   // Confirmation view if order placed
@@ -202,31 +404,51 @@ export const Checkout: React.FC = () => {
         <div className="bg-white border border-[#E8E2D6] rounded-xl shadow-lg p-6 sm:p-10 space-y-8 animate-in zoom-in-95 duration-200">
           {/* Top Status */}
           <div className="text-center space-y-2">
-            <div className="w-14 h-14 rounded-full bg-emerald-100 text-emerald-800 flex items-center justify-center mx-auto mb-3">
-              <Check className="w-8 h-8 stroke-[2.5]" />
+            <div className="w-16 h-16 rounded-full bg-emerald-100 text-emerald-800 flex items-center justify-center mx-auto mb-3 shadow-inner">
+              <Check className="w-9 h-9 stroke-[2.5]" />
             </div>
-            <span className="text-xs font-semibold uppercase tracking-[0.2em] text-[#3D4E41]">
-              Order Confirmed & Logged
+            <span className="text-xs font-semibold uppercase tracking-[0.25em] text-[#3D4E41] bg-emerald-50 px-3 py-1 rounded-full border border-emerald-200 inline-block">
+              {lastPlacedOrder.paymentMethod === 'razorpay'
+                ? 'Payment Successful · Order Confirmed'
+                : 'Order Confirmed & Logged'}
             </span>
-            <h1 className="text-3xl sm:text-4xl font-editorial font-bold text-[#181818]">
-              Thank You, {lastPlacedOrder.customer.name.split(' ')[0]}!
+            <h1 className="text-3xl sm:text-4xl font-editorial font-bold text-[#181818] mt-2">
+              {lastPlacedOrder.paymentMethod === 'razorpay'
+                ? `Payment Successful! Thank You, ${lastPlacedOrder.customer.name.split(' ')[0]}!`
+                : `Thank You, ${lastPlacedOrder.customer.name.split(' ')[0]}!`}
             </h1>
-            <p className="text-xs text-[#666056] max-w-md mx-auto">
-              Your garments are now registered in our atelier system. A confirmation receipt has been sent to{' '}
+            <p className="text-xs text-[#666056] max-w-lg mx-auto leading-relaxed">
+              {lastPlacedOrder.paymentMethod === 'razorpay'
+                ? `Your transaction has been securely processed and confirmed. An official tax invoice has been generated and emailed to `
+                : `Your Cash on Delivery order has been registered in our atelier system. The outstanding amount is payable at doorstep delivery. Details sent to `}
               <strong className="text-[#181818]">{lastPlacedOrder.customer.email}</strong>.
             </p>
           </div>
 
           {/* Key Order Cards */}
-          <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 p-4 bg-[#F3EFE8] rounded-lg border border-[#E0D8CB] text-xs">
+          <div className="grid grid-cols-1 sm:grid-cols-4 gap-4 p-4 bg-[#F3EFE8] rounded-lg border border-[#E0D8CB] text-xs">
             <div>
-              <span className="text-[#888073] block uppercase tracking-wider text-[10px]">Order Number</span>
+              <span className="text-[#888073] block uppercase tracking-wider text-[10px]">Order ID</span>
               <strong className="text-sm font-mono font-bold text-[#181818]">{lastPlacedOrder.id}</strong>
             </div>
             <div>
+              <span className="text-[#888073] block uppercase tracking-wider text-[10px]">Tax Invoice No</span>
+              <strong className="text-sm font-mono font-bold text-[#8F774B]">
+                {lastPlacedOrder.invoiceNumber || `INV-2026-${lastPlacedOrder.id.replace('SWL-2026-', '')}`}
+              </strong>
+            </div>
+            <div>
               <span className="text-[#888073] block uppercase tracking-wider text-[10px]">Payment Status</span>
-              <strong className="text-sm font-semibold capitalize text-[#2F5233]">
-                {lastPlacedOrder.paymentMethod === 'razorpay' ? 'Razorpay Verified (Paid)' : 'Cash on Delivery (Pending)'}
+              <strong
+                className={`text-sm font-semibold capitalize ${
+                  lastPlacedOrder.paymentMethod === 'cod'
+                    ? 'text-amber-800'
+                    : 'text-[#2F5233]'
+                }`}
+              >
+                {lastPlacedOrder.paymentMethod === 'cod'
+                  ? 'COD (Payable on Delivery)'
+                  : 'Razorpay Verified (Paid)'}
               </strong>
             </div>
             <div>
@@ -281,13 +503,19 @@ export const Checkout: React.FC = () => {
                 <span className="tabular-nums">{lastPlacedOrder.shippingFee === 0 ? 'FREE' : `₹${lastPlacedOrder.shippingFee}`}</span>
               </div>
               <div className="flex justify-between">
-                <span>GST (5%):</span>
+                <span>{lastPlacedOrder.taxInclusive ? 'Incl. GST' : 'GST'} ({lastPlacedOrder.taxRateLabel || `${lastPlacedOrder.taxRatePercent ?? 18}%`}):</span>
                 <span className="tabular-nums">₹{lastPlacedOrder.taxes.toLocaleString('en-IN')}</span>
               </div>
               <div className="flex justify-between text-base font-bold text-[#181818] pt-2 border-t border-[#E8E2D6]">
-                <span>Total Paid:</span>
+                <span>{lastPlacedOrder.paymentMethod === 'cod' ? 'Total Payable Amount:' : 'Total Paid:'}</span>
                 <span className="tabular-nums">₹{lastPlacedOrder.total.toLocaleString('en-IN')}</span>
               </div>
+              {lastPlacedOrder.paymentMethod === 'cod' && (
+                <div className="flex justify-between text-xs font-bold text-amber-800 pt-1">
+                  <span>Payable on Delivery:</span>
+                  <span className="tabular-nums">₹{lastPlacedOrder.total.toLocaleString('en-IN')}</span>
+                </div>
+              )}
             </div>
           </div>
 
@@ -306,36 +534,58 @@ export const Checkout: React.FC = () => {
             <p className="text-[#524E47]">Mobile: {lastPlacedOrder.shippingAddress.phone}</p>
           </div>
 
-          {/* Action Buttons */}
-          <div className="flex flex-col sm:flex-row gap-3 pt-4 border-t border-[#E8E2D6]">
-            <button
-              onClick={() => {
-                navigate('tracking', { orderId: lastPlacedOrder.id, contact: lastPlacedOrder.customer.email });
-                setLastPlacedOrder(null);
-              }}
-              className="flex-1 py-3 bg-[#181818] text-white text-xs font-semibold uppercase tracking-wider rounded hover:bg-[#2C2C2C] text-center"
-            >
-              Track Live Order Status &rarr;
-            </button>
+          {/* Action Buttons (Requirement 2: Download Invoice (PDF), View Invoice, Continue Shopping) */}
+          <div className="pt-6 border-t border-[#E8E2D6] space-y-4">
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+              <button
+                onClick={() => handleDownloadInvoicePdf(lastPlacedOrder)}
+                disabled={isDownloadingPdf}
+                className="py-3.5 px-5 bg-[#181818] text-white hover:bg-[#2C2C2C] text-xs font-semibold uppercase tracking-wider rounded-lg shadow-sm flex items-center justify-center gap-2 transition-all cursor-pointer disabled:opacity-50"
+              >
+                <Download className="w-4 h-4" />
+                <span>{isDownloadingPdf ? 'Generating PDF...' : 'Download Invoice (PDF)'}</span>
+              </button>
 
-            <button
-              onClick={() => window.print()}
-              className="px-5 py-3 border border-[#D5CBB9] text-[#181818] text-xs font-semibold rounded hover:bg-[#F3EFE8] flex items-center justify-center gap-1.5"
-            >
-              <Printer className="w-4 h-4" />
-              <span>Print Tax Invoice</span>
-            </button>
+              <button
+                onClick={() => setShowInvoiceModal(true)}
+                className="py-3.5 px-5 bg-[#8F774B] text-white hover:bg-[#7D663E] text-xs font-semibold uppercase tracking-wider rounded-lg shadow-sm flex items-center justify-center gap-2 transition-all cursor-pointer"
+              >
+                <FileText className="w-4 h-4" />
+                <span>View Invoice</span>
+              </button>
 
-            <button
-              onClick={() => {
-                setLastPlacedOrder(null);
-                navigate('home');
-              }}
-              className="px-5 py-3 border border-[#D5CBB9] text-[#524E47] text-xs font-semibold rounded hover:bg-[#F3EFE8] text-center"
-            >
-              Back to Home
-            </button>
+              <button
+                onClick={() => {
+                  setLastPlacedOrder(null);
+                  navigate('shop');
+                }}
+                className="py-3.5 px-5 bg-white border border-[#D5CBB9] text-[#181818] hover:bg-[#F3EFE8] text-xs font-semibold uppercase tracking-wider rounded-lg flex items-center justify-center gap-2 transition-all cursor-pointer"
+              >
+                <ShoppingBag className="w-4 h-4" />
+                <span>Continue Shopping</span>
+              </button>
+            </div>
+
+            <div className="text-center pt-2">
+              <button
+                onClick={() => {
+                  navigate('tracking', { orderId: lastPlacedOrder.id, contact: lastPlacedOrder.customer.email });
+                  setLastPlacedOrder(null);
+                }}
+                className="text-xs text-[#524E47] hover:text-[#181818] underline font-medium cursor-pointer"
+              >
+                Track live package delivery milestones &rarr;
+              </button>
+            </div>
           </div>
+
+          {showInvoiceModal && (
+            <InvoiceModal
+              orderId={lastPlacedOrder.id}
+              customerEmail={lastPlacedOrder.customer.email}
+              onClose={() => setShowInvoiceModal(false)}
+            />
+          )}
         </div>
       </div>
     );
@@ -420,6 +670,59 @@ export const Checkout: React.FC = () => {
             <div className="p-3 bg-rose-50 border border-rose-200 text-rose-700 text-xs rounded flex items-center gap-2">
               <AlertCircle className="w-4 h-4 shrink-0" />
               <span>{errorMessage}</span>
+            </div>
+          )}
+
+          {paymentFailure && (
+            <div className="p-5 bg-rose-50 border-2 border-rose-300 rounded-xl space-y-3 animate-in fade-in duration-200">
+              <div className="flex items-start gap-3">
+                <div className="w-9 h-9 rounded-full bg-rose-100 text-rose-700 flex items-center justify-center shrink-0">
+                  <AlertCircle className="w-5 h-5 stroke-[2.5]" />
+                </div>
+                <div className="flex-1">
+                  <h4 className="text-sm font-bold text-rose-900 uppercase tracking-wider">
+                    Payment Transaction Failed
+                  </h4>
+                  <p className="text-xs text-rose-800 mt-1 leading-relaxed">
+                    {paymentFailure.description}
+                  </p>
+                  {paymentFailure.orderId && (
+                    <p className="text-[11px] font-mono text-rose-700 mt-1">
+                      Gateway Reference: {paymentFailure.orderId}
+                      {paymentFailure.paymentId && ` · Payment ID: ${paymentFailure.paymentId}`}
+                    </p>
+                  )}
+                </div>
+              </div>
+              <div className="flex flex-wrap items-center gap-2 pt-2 border-t border-rose-200">
+                <button
+                  type="button"
+                  onClick={handleInitiateOrder}
+                  disabled={isPlacingOrder}
+                  className="px-4 py-2 bg-[#181818] text-white rounded text-xs font-semibold uppercase tracking-wider hover:bg-[#2C2C2C] flex items-center gap-1.5 transition-colors cursor-pointer"
+                >
+                  <RotateCcw className="w-3.5 h-3.5" />
+                  <span>Retry Payment</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setPaymentMethod('cod');
+                    setPaymentFailure(null);
+                    setCurrentStep(4);
+                  }}
+                  className="px-4 py-2 bg-white text-[#181818] border border-[#D5CBB9] rounded text-xs font-semibold hover:bg-[#FAF8F5] transition-colors cursor-pointer"
+                >
+                  Switch to Cash on Delivery
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setPaymentFailure(null)}
+                  className="px-3 py-2 text-xs text-rose-800 hover:text-rose-900 ml-auto"
+                >
+                  Dismiss
+                </button>
+              </div>
             </div>
           )}
 
@@ -829,9 +1132,16 @@ export const Checkout: React.FC = () => {
                       </p>
                     </div>
                   </div>
-                  <span className="font-bold text-[#181818] tabular-nums">
-                    ₹{(item.product.price * item.quantity).toLocaleString('en-IN')}
-                  </span>
+                  <div className="flex flex-col items-end">
+                    <span className="font-bold text-[#181818] tabular-nums">
+                      ₹{(item.product.price * item.quantity).toLocaleString('en-IN')}
+                    </span>
+                    {item.product.originalPrice > item.product.price && (
+                      <span className="text-[11px] text-[#948D81] line-through tabular-nums">
+                        ₹{(item.product.originalPrice * item.quantity).toLocaleString('en-IN')}
+                      </span>
+                    )}
+                  </div>
                 </div>
               ))}
             </div>
@@ -862,7 +1172,7 @@ export const Checkout: React.FC = () => {
               </div>
 
               <div className="flex justify-between">
-                <span>Taxes (GST 5%)</span>
+                <span>GST ({summary.taxRateLabel})</span>
                 <span className="tabular-nums">₹{taxes.toLocaleString('en-IN')}</span>
               </div>
 
@@ -874,25 +1184,12 @@ export const Checkout: React.FC = () => {
 
             <div className="p-3 bg-[#FAF8F5] rounded border border-[#E8E2D6] text-[11px] text-[#666056] space-y-1">
               <p className="font-semibold text-[#181818]">StitchwellLane Guarantee:</p>
-              <p>• Complimentary 7-day doorstep size exchange or return</p>
+              <p>• {BRAND_CONFIG.policies.returnWindowDays}-day easy in-store size exchange or return (bring garment + invoice)</p>
               <p>• All transactions verified in Indian Rupees (INR ₹)</p>
             </div>
           </div>
         </div>
       </div>
-
-      {/* Razorpay Gateway Modal */}
-      {showRazorpayModal && (
-        <RazorpayModal
-          orderAmount={finalTotal}
-          razorpayOrderId={razorpayServerOrderId}
-          customerName={customerName}
-          customerEmail={customerEmail}
-          customerPhone={customerPhone}
-          onPaymentSuccess={handleRazorpaySuccess}
-          onPaymentDismiss={() => setShowRazorpayModal(false)}
-        />
-      )}
     </div>
   );
 };

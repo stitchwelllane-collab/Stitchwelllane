@@ -1,4 +1,5 @@
 import React from 'react';
+import logoImage from '../assets/images/stitchwell_lane_logo.jpg';
 
 interface BrandLogoProps {
   className?: string;
@@ -6,53 +7,65 @@ interface BrandLogoProps {
   light?: boolean;
 }
 
-export const BrandLogo: React.FC<BrandLogoProps> = ({ className = '', size = 'md', light = false }) => {
-  const textSize = size === 'sm' ? 'text-lg' : size === 'lg' ? 'text-2xl sm:text-3xl' : 'text-xl sm:text-2xl';
+export const BrandLogo: React.FC<BrandLogoProps> = ({
+  className = '',
+  size = 'md',
+  light = false,
+}) => {
+  // Sizing preserving aspect ratio and fitting standard header boundaries
+  const imageSizeClasses =
+    size === 'sm'
+      ? 'h-9 sm:h-10 w-auto'
+      : size === 'lg'
+      ? 'h-14 sm:h-16 w-auto'
+      : 'h-10 sm:h-12 lg:h-13 w-auto';
+
+  if (light) {
+    return (
+      <div className={`inline-flex items-center gap-3 sm:gap-4 group cursor-pointer select-none ${className}`}>
+        {/* Logo emblem in ivory enclosure on dark surfaces */}
+        <div className="bg-[#FAF8F5] p-2 rounded shadow-xs transition-transform duration-300 group-hover:scale-[1.02] shrink-0">
+          <img
+            src={logoImage}
+            alt="Stitchwelllane (SL)"
+            className="h-14 sm:h-16 w-auto object-contain block"
+          />
+        </div>
+        <div className="flex flex-col justify-center">
+          <div className="flex items-center gap-2">
+            <span className="font-editorial font-bold tracking-tight text-white text-xl sm:text-2xl leading-none">
+              Stitchwelllane
+            </span>
+            <span className="font-editorial font-bold text-[10px] sm:text-xs px-2 py-0.5 rounded bg-[#FAF8F5] text-[#181818] tracking-widest shadow-xs">
+              SL
+            </span>
+          </div>
+          <span className="text-[10px] uppercase tracking-[0.22em] font-sans font-medium text-[#C5BBAA] mt-1">
+            Fine Apparel · Atelier
+          </span>
+        </div>
+      </div>
+    );
+  }
 
   return (
-    <div className={`inline-flex items-center gap-2 group cursor-pointer select-none ${className}`}>
-      {/* Refined Needle & Thread Stitched Accent Icon */}
-      <svg
-        className={`w-6 h-6 shrink-0 transition-transform duration-300 group-hover:rotate-6 ${
-          light ? 'text-[#DFD6C7]' : 'text-[#3D4E41]'
-        }`}
-        viewBox="0 0 28 28"
-        fill="none"
-        xmlns="http://www.w3.org/2000/svg"
-        aria-hidden="true"
-      >
-        {/* Subtle needle */}
-        <path
-          d="M21 4L23 6L14 15L12 13L21 4Z"
-          fill="currentColor"
-          stroke="currentColor"
-          strokeWidth="0.8"
-        />
-        {/* Needle eye */}
-        <circle cx="21.5" cy="5.5" r="0.75" fill={light ? '#181818' : '#FAF8F5'} />
-        {/* Flowing stitched thread line */}
-        <path
-          d="M12 14C8 18 6 12 3 16C1 19 4 23 8 22C12 21 16 23 20 20"
-          stroke="currentColor"
-          strokeWidth="1.4"
-          strokeLinecap="round"
-          strokeDasharray="2.5 2"
-        />
-      </svg>
-      <div className="flex flex-col">
-        <span
-          className={`font-editorial font-bold tracking-tight whitespace-nowrap leading-none ${textSize} ${
-            light ? 'text-white' : 'text-[#181818]'
-          }`}
-        >
-          StitchwellLane
-        </span>
-        <span
-          className={`text-[9px] uppercase tracking-[0.22em] font-sans font-medium whitespace-nowrap mt-0.5 ${
-            light ? 'text-[#C5BBAA]' : 'text-[#7A746B]'
-          }`}
-        >
-          Fine Apparel · Est. 2026
+    <div className={`inline-flex items-center gap-2.5 sm:gap-3 group cursor-pointer select-none ${className}`}>
+      <img
+        src={logoImage}
+        alt="Stitchwelllane (SL)"
+        className={`${imageSizeClasses} object-contain transition-transform duration-300 group-hover:scale-[1.02] mix-blend-multiply shrink-0`}
+      />
+      <div className="flex flex-col justify-center">
+        <div className="flex items-center gap-1.5 sm:gap-2">
+          <span className="font-editorial font-bold tracking-tight text-[#181818] text-lg sm:text-xl lg:text-2xl leading-none">
+            Stitchwelllane
+          </span>
+          <span className="font-editorial font-bold text-[10px] sm:text-xs px-1.5 sm:px-2 py-0.5 rounded bg-[#181818] text-[#FAF8F5] tracking-widest shrink-0 shadow-xs hidden min-[400px]:inline">
+            SL
+          </span>
+        </div>
+        <span className="text-[9px] sm:text-[10px] uppercase tracking-[0.2em] font-sans font-medium text-[#7A746B] mt-1 hidden sm:block">
+          SL Atelier · Fine Apparel
         </span>
       </div>
     </div>

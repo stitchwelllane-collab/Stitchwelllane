@@ -1,9 +1,10 @@
 import React, { useState, useEffect } from 'react';
 import { useShop } from '../context/ShopContext';
-import { ShieldCheck, FileText, Truck, RefreshCw, CreditCard, Cookie } from 'lucide-react';
+import { ShieldCheck, FileText, Truck, RefreshCw, CreditCard, Cookie, Info, Mail, Phone, MapPin } from 'lucide-react';
+import { BRAND_CONFIG } from '../data/brandConfig';
 
 export const PoliciesView: React.FC = () => {
-  const { routeParams } = useShop();
+  const { routeParams, navigate } = useShop();
   const [activeTab, setActiveTab] = useState<string>(routeParams.tab || 'shipping');
 
   useEffect(() => {
@@ -14,10 +15,10 @@ export const PoliciesView: React.FC = () => {
 
   const tabs = [
     { id: 'shipping', label: 'Shipping & Delivery', icon: Truck },
-    { id: 'returns', label: 'Returns & Exchanges', icon: RefreshCw },
+    { id: 'returns', label: 'Returns & Size Exchanges', icon: RefreshCw },
     { id: 'refund', label: 'Cancellation & Refund', icon: FileText },
     { id: 'payment', label: 'Payment & Security', icon: CreditCard },
-    { id: 'privacy', label: 'Privacy Policy', icon: ShieldCheck },
+    { id: 'privacy', label: 'Privacy Policy (DPDP 2023)', icon: ShieldCheck },
     { id: 'terms', label: 'Terms & Conditions', icon: FileText },
     { id: 'cookies', label: 'Cookie Policy', icon: Cookie },
   ];
@@ -25,30 +26,36 @@ export const PoliciesView: React.FC = () => {
   return (
     <div className="bg-[#FAF8F5] min-h-screen py-12 px-4 sm:px-6 lg:px-8 max-w-6xl mx-auto">
       {/* Title */}
-      <div className="text-center max-w-xl mx-auto mb-10">
-        <span className="text-xs font-semibold uppercase tracking-[0.2em] text-[#3D4E41]">
-          Transparency & Legal Terms
+      <div className="text-center max-w-2xl mx-auto mb-10 space-y-2">
+        <span className="text-xs font-semibold uppercase tracking-[0.25em] text-[#3D4E41]">
+          Transparency & Legal Framework
         </span>
-        <h1 className="text-3xl sm:text-4xl font-editorial font-bold text-[#181818] mt-1">
-          Store Policies & Guarantees
+        <h1 className="text-3xl sm:text-4xl font-editorial font-bold text-[#181818]">
+          Store Policies & Customer Rights
         </h1>
-        <p className="text-xs sm:text-sm text-[#666056] mt-2">
-          Compliant with the Indian Consumer Protection (E-Commerce) Rules and Digital Personal Data Protection (DPDP) Act.
+        <p className="text-xs sm:text-sm text-[#666056] leading-relaxed">
+          Structured in compliance with the Indian Consumer Protection (E-Commerce) Rules and Digital Personal Data Protection (DPDP) Act.
         </p>
+
+        {/* Notice for store owner */}
+        <div className="inline-flex items-center gap-1.5 px-3 py-1 bg-[#F3EFE8] border border-[#E0D8CB] rounded-full text-[11px] text-[#6E685C]">
+          <Info className="w-3.5 h-3.5 text-[#3D4E41]" />
+          <span>Placeholders marked in brackets are configurable via <code>brandConfig.ts</code>.</span>
+        </div>
       </div>
 
       <div className="grid grid-cols-1 lg:grid-cols-4 gap-8">
         {/* Navigation Sidebar */}
-        <aside className="space-y-1 bg-white p-3 rounded-lg border border-[#E8E2D6] h-fit">
+        <aside className="space-y-1 bg-white p-3 rounded-xl border border-[#E8E2D6] h-fit shadow-xs">
           {tabs.map((tab) => {
             const Icon = tab.icon;
             return (
               <button
                 key={tab.id}
                 onClick={() => setActiveTab(tab.id)}
-                className={`w-full flex items-center gap-2.5 p-3 rounded text-xs font-semibold transition-colors text-left ${
+                className={`w-full flex items-center gap-2.5 p-3 rounded text-xs font-semibold transition-colors text-left cursor-pointer ${
                   activeTab === tab.id
-                    ? 'bg-[#181818] text-white'
+                    ? 'bg-[#181818] text-white shadow-xs'
                     : 'text-[#524E47] hover:bg-[#F3EFE8] hover:text-[#181818]'
                 }`}
               >
@@ -57,136 +64,207 @@ export const PoliciesView: React.FC = () => {
               </button>
             );
           })}
+
+          <div className="pt-3 border-t border-[#F0ECE1] mt-2">
+            <button
+              onClick={() => navigate('contact')}
+              className="w-full text-left p-3 rounded text-xs text-[#3D4E41] hover:underline font-semibold flex items-center gap-2"
+            >
+              <span>Need Policy Assistance?</span>
+            </button>
+          </div>
         </aside>
 
         {/* Content Box */}
-        <main className="lg:col-span-3 bg-white p-6 sm:p-10 rounded-xl border border-[#E8E2D6] shadow-sm text-xs text-[#524E47] leading-relaxed space-y-6">
+        <main className="lg:col-span-3 bg-white p-6 sm:p-10 rounded-2xl border border-[#E8E2D6] shadow-xs text-xs text-[#524E47] leading-relaxed space-y-6">
+          {/* TAB 1: SHIPPING & DELIVERY */}
           {activeTab === 'shipping' && (
-            <div className="space-y-4">
+            <div className="space-y-4 animate-in fade-in">
               <h2 className="font-editorial text-2xl font-bold text-[#181818]">
                 Shipping & Delivery Policy
               </h2>
               <p>
-                StitchwellLane provides reliable delivery across 19,000+ Indian PIN codes through contracted tier-1 express logistics partners, including Blue Dart Express, Delhivery, and Bluedart Air.
+                {BRAND_CONFIG.brandName} is committed to timely and secure order fulfillment across India. All orders are packed in protective garment sleeves and dispatched through reputed courier networks.
               </p>
+
               <h3 className="font-semibold text-sm text-[#181818] pt-2">1. Dispatch Timelines</h3>
               <p>
-                All ready-to-ship garments are inspected, hand-steamed, and handed to the courier hub within 24 hours of order confirmation. For orders placed prior to 2:00 PM IST on working days, dispatch is initiated the same day.
+                All standard orders are processed, inspected, and dispatched within <strong>{BRAND_CONFIG.policies.dispatchWindow}</strong> of payment confirmation. If an order is placed on a Sunday or public holiday, dispatch is initiated on the following business day.
               </p>
-              <h3 className="font-semibold text-sm text-[#181818] pt-2">2. Transit Times</h3>
+
+              <h3 className="font-semibold text-sm text-[#181818] pt-2">2. Estimated Delivery Transit Times</h3>
               <p>
-                • <strong>Metro Cities</strong> (Mumbai, Delhi NCR, Bengaluru, Hyderabad, Chennai, Kolkata, Pune): 2 to 3 business days.
+                • <strong>Metro Cities:</strong> {BRAND_CONFIG.policies.estimatedDeliveryMetro}.
                 <br />
-                • <strong>Rest of India</strong>: 3 to 5 business days.
+                • <strong>Rest of India:</strong> {BRAND_CONFIG.policies.estimatedDeliveryRestOfIndia}.
                 <br />
-                • <strong>Priority Express Air</strong> (available at checkout for ₹149): Guaranteed 24–48 hours delivery in eligible metro PIN codes.
+                • <em>Note: Transit times may vary during peak festival seasons or remote pin-code deliveries. Live SMS & email tracking is provided upon handover to the courier.</em>
               </p>
+
               <h3 className="font-semibold text-sm text-[#181818] pt-2">3. Shipping Fees</h3>
               <p>
-                We offer <strong>Complimentary Standard Shipping</strong> on all domestic orders of ₹1,499 or higher. For orders below ₹1,499, a flat nominal delivery fee of ₹99 is charged to cover handling.
+                • <strong>Complimentary Shipping:</strong> Automatically applied to all domestic prepaid and COD orders of <strong>₹{BRAND_CONFIG.policies.freeShippingThreshold.toLocaleString('en-IN')}</strong> or higher.
+                <br />
+                • <strong>Standard Shipping:</strong> A flat handling fee of <strong>₹{BRAND_CONFIG.policies.standardShippingFee}</strong> applies to orders below ₹{BRAND_CONFIG.policies.freeShippingThreshold.toLocaleString('en-IN')}.
+              </p>
+
+              <h3 className="font-semibold text-sm text-[#181818] pt-2">4. Damaged or Tampered Parcels</h3>
+              <p>
+                If the outer shipping parcel arrives visibly damaged or tampered with, please record an unboxing video and notify our concierge within 24 hours at <a href={`mailto:${BRAND_CONFIG.contact.supportEmail}`} className="text-[#3D4E41] underline">{BRAND_CONFIG.contact.supportEmail}</a> or WhatsApp {BRAND_CONFIG.contact.phone}.
               </p>
             </div>
           )}
 
+          {/* TAB 2: RETURNS & EXCHANGES */}
           {activeTab === 'returns' && (
-            <div className="space-y-4">
+            <div className="space-y-4 animate-in fade-in">
               <h2 className="font-editorial text-2xl font-bold text-[#181818]">
-                Returns & Exchange Policy
+                Returns & Size Exchange Policy
               </h2>
               <p>
-                We stand behind the craftsmanship and fit of every garment. If you are not completely pleased with the size or drape, we offer a <strong>7-Day Doorstep Reverse Pickup</strong> service across India.
+                We want you to feel completely poised in your celebratory attire. We provide a <strong>{BRAND_CONFIG.policies.returnWindowDays}-Day Size Exchange & Return Window</strong> from the date of confirmed delivery.
               </p>
+
               <h3 className="font-semibold text-sm text-[#181818] pt-2">1. Eligibility Criteria</h3>
               <p>
-                • Garment must be unworn, unwashed, and undamaged.
+                To qualify for a size exchange or return:
                 <br />
-                • Original swing tags and organic cotton storage pouches must remain intact.
+                • Garment must be unworn, unwashed, and in its original pristine condition.
                 <br />
-                • Return request must be submitted within 7 calendar days from the date of confirmed delivery.
+                • Brand swing tags, protective tissue, and garment dust bags must remain intact.
+                <br />
+                • Request must be submitted within {BRAND_CONFIG.policies.returnWindowDays} calendar days from delivery date.
               </p>
-              <h3 className="font-semibold text-sm text-[#181818] pt-2">2. How to Initiate a Return</h3>
+
+              <h3 className="font-semibold text-sm text-[#181818] pt-2">2. Return at Our Store</h3>
               <p>
-                Log into your Account &rarr; Order History, select the corresponding order, and tap &ldquo;Exchange / Return&rdquo;. Alternatively, email care@stitchwelllane.com with your Order ID. Our logistics partner will execute reverse pickup from your doorstep at zero charge.
+                To exchange a garment, please bring it to our store yourself within {BRAND_CONFIG.policies.returnWindowDays} calendar days of delivery, along with your order ID or invoice. Once our team has checked that the garment meets the eligibility criteria above, we will replace it. Store address: {BRAND_CONFIG.store.address}. Store hours: {BRAND_CONFIG.store.hours}. Helpline / WhatsApp: {BRAND_CONFIG.store.phone}.
+              </p>
+
+              <h3 className="font-semibold text-sm text-[#181818] pt-2">3. Non-Returnable Items</h3>
+              <p>
+                Custom bespoke alterations, tailored-to-measurement orders, or items marked as Final Clearance are not eligible for standard returns unless received damaged or defective.
               </p>
             </div>
           )}
 
+          {/* TAB 3: CANCELLATION & REFUNDS */}
           {activeTab === 'refund' && (
-            <div className="space-y-4">
+            <div className="space-y-4 animate-in fade-in">
               <h2 className="font-editorial text-2xl font-bold text-[#181818]">
                 Cancellation & Refund Policy
               </h2>
+
               <h3 className="font-semibold text-sm text-[#181818] pt-2">1. Order Cancellation</h3>
               <p>
-                You may cancel your order at any time before dispatch by visiting the Order Details page or contacting support. Once an order is handed to our courier hub, it must proceed to delivery and be returned via our standard 7-day pickup.
+                You may request an order cancellation at any time before dispatch by visiting the Order Details page or contacting our concierge at {BRAND_CONFIG.contact.supportEmail}. Once an order has been sealed and dispatched, it cannot be canceled mid-transit and must be processed via our standard {BRAND_CONFIG.policies.returnWindowDays}-day return flow.
               </p>
-              <h3 className="font-semibold text-sm text-[#181818] pt-2">2. Refund Processing</h3>
+
+              <h3 className="font-semibold text-sm text-[#181818] pt-2">2. Refund Processing Timelines</h3>
               <p>
-                Upon receipt of the returned garment at our Mumbai atelier and quality inspection (within 24–48 hours):
+                Once your returned piece arrives at our studio and clears quality verification:
                 <br />
-                • <strong>Online Prepaid (Razorpay UPI / Cards)</strong>: Refund is credited directly to the original bank account or card within 5 to 7 banking days.
+                • <strong>Online Prepaid (Razorpay UPI / Cards):</strong> Refund is processed back to the original source account within <strong>{BRAND_CONFIG.policies.refundPrepaidDays}</strong>.
                 <br />
-                • <strong>Cash on Delivery (COD)</strong>: Refund is disbursed instantly via UPI transfer to the customer&apos;s verified VPA or Indian bank NEFT upon request.
+                • <strong>Cash on Delivery (COD):</strong> Disbursed via <strong>{BRAND_CONFIG.policies.refundCodMethod}</strong> upon verification of customer account details.
               </p>
             </div>
           )}
 
+          {/* TAB 4: PAYMENT & SECURITY */}
           {activeTab === 'payment' && (
-            <div className="space-y-4">
+            <div className="space-y-4 animate-in fade-in">
               <h2 className="font-editorial text-2xl font-bold text-[#181818]">
                 Payment & Security Policy
               </h2>
               <p>
-                StitchwellLane utilizes <strong>Razorpay</strong>, India&apos;s leading RBI-authorized payment aggregator, to process all transactions in Indian Rupees (INR ₹).
+                {BRAND_CONFIG.brandName} utilizes <strong>Razorpay</strong>, India&apos;s trusted RBI-authorized payment gateway aggregator, to process all transactions in Indian Rupees (INR ₹).
               </p>
               <p>
-                We do not store, log, or have access to your raw credit/debit card numbers, CVVs, or bank net banking credentials. All payment data is tokenized using 256-bit AES encryption compliant with global PCI-DSS Level 1 standards.
+                We do not store, log, or have access to raw card numbers, CVVs, or Net Banking credentials. All payment data is tokenized using 256-bit AES encryption compliant with global PCI-DSS Level 1 standards.
               </p>
               <p>
-                Supported methods: UPI (Google Pay, PhonePe, Paytm, BHIM), RuPay, Visa, Mastercard, American Express, Net Banking across 50+ banks, and Cash on Delivery.
+                Supported payment options:
+                <br />
+                • UPI (Google Pay, PhonePe, Paytm, BHIM, Cred)
+                <br />
+                • RuPay, Visa, Mastercard, and American Express cards
+                <br />
+                • Net Banking across 50+ commercial banks in India
+                <br />
+                • Cash on Delivery (COD) on eligible PIN codes
               </p>
             </div>
           )}
 
+          {/* TAB 5: PRIVACY POLICY (DPDP ACT 2023) */}
           {activeTab === 'privacy' && (
-            <div className="space-y-4">
+            <div className="space-y-4 animate-in fade-in">
               <h2 className="font-editorial text-2xl font-bold text-[#181818]">
-                Privacy Policy (DPDP Act 2023)
+                Privacy Policy (DPDP Act 2023 Compliance)
               </h2>
               <p>
-                StitchwellLane Apparel Private Limited is committed to respecting your digital privacy. This policy outlines how we collect and safeguard your personal details in compliance with India&apos;s Digital Personal Data Protection Act (DPDP Act 2023).
+                {BRAND_CONFIG.legalEntityName} operates {BRAND_CONFIG.brandName} and is dedicated to protecting your personal data in full adherence with India&apos;s Digital Personal Data Protection Act (DPDP Act 2023).
               </p>
-              <h3 className="font-semibold text-sm text-[#181818] pt-2">Data We Collect</h3>
+
+              <h3 className="font-semibold text-sm text-[#181818] pt-2">1. Data We Collect & Purpose</h3>
               <p>
-                We collect your name, email, phone number, and delivery address solely for the purpose of order fulfillment, shipping notifications, and tax compliance under the Indian GST regime.
+                We collect your name, shipping address, email address, and mobile number solely for order fulfillment, courier notifications, tax invoicing under GST guidelines, and customer service communication.
               </p>
+
+              <h3 className="font-semibold text-sm text-[#181818] pt-2">2. Zero Third-Party Selling</h3>
               <p>
-                We never sell, rent, or lease customer data to third-party advertisers. You may request data erasure or export at any time by contacting privacy@stitchwelllane.com.
+                We strictly never sell, rent, or trade your contact information with external data brokers or advertising third-parties.
               </p>
+
+              <h3 className="font-semibold text-sm text-[#181818] pt-2">3. Data Subject Rights & Grievance Redressal</h3>
+              <p>
+                You hold the right to request a summary of personal information we maintain, request correction of inaccurate data, or request account erasure. For data protection inquiries or grievance redressal, contact:
+              </p>
+              <div className="p-3 bg-[#FAF8F5] rounded-lg border border-[#E0D8CB] space-y-1">
+                <p><strong>Grievance Officer:</strong> {BRAND_CONFIG.policies.grievanceOfficer.name}</p>
+                <p><strong>Designation:</strong> {BRAND_CONFIG.policies.grievanceOfficer.designation}</p>
+                <p><strong>Email:</strong> <a href={`mailto:${BRAND_CONFIG.policies.grievanceOfficer.email}`} className="text-[#3D4E41] underline">{BRAND_CONFIG.policies.grievanceOfficer.email}</a></p>
+                <p><strong>Address:</strong> {BRAND_CONFIG.contact.address.line1}, {BRAND_CONFIG.contact.address.cityStatePin}</p>
+              </div>
             </div>
           )}
 
+          {/* TAB 6: TERMS & CONDITIONS */}
           {activeTab === 'terms' && (
-            <div className="space-y-4">
+            <div className="space-y-4 animate-in fade-in">
               <h2 className="font-editorial text-2xl font-bold text-[#181818]">
-                Terms & Conditions
+                Terms & Conditions of Service
               </h2>
               <p>
-                By accessing or placing an order on StitchwellLane, you agree to these Terms and Conditions. All prices displayed on our website are in Indian Rupees (INR ₹) inclusive of applicable goods and services tax (GST).
+                By accessing, browsing, or placing an order on the {BRAND_CONFIG.brandName} website, you agree to be bound by these Terms and Conditions.
               </p>
+
+              <h3 className="font-semibold text-sm text-[#181818] pt-2">1. Pricing & Product Accuracy</h3>
               <p>
-                We reserve the right to decline or cancel orders in cases of pricing typographical errors, stock unavailability, or suspected fraudulent activity. In such circumstances, a full 100% refund will be issued immediately.
+                All prices listed on the store are in Indian Rupees (INR ₹) excluding GST (applicable GST is calculated and added at checkout). We make every reasonable effort to accurately display the colors, needlework textures, and silhouettes of our garments. As our garments celebrate handcrafted techniques, minor variations in embroidery tension or handloom slubs are natural attributes of authentic textiles.
+              </p>
+
+              <h3 className="font-semibold text-sm text-[#181818] pt-2">2. Order Acceptance & Right to Cancel</h3>
+              <p>
+                Receipt of an order confirmation does not signify our final acceptance of your order. We reserve the right to cancel orders in instances of material pricing errors, inventory discrepancies, or suspected fraudulent payment activity. In any such circumstance, a full 100% refund will be issued immediately.
+              </p>
+
+              <h3 className="font-semibold text-sm text-[#181818] pt-2">3. Jurisdiction</h3>
+              <p>
+                Any legal disputes arising from transactions on this platform shall be subject to the exclusive jurisdiction of the competent courts in {BRAND_CONFIG.contact.address.cityStatePin || '[City Jurisdiction]'}, India.
               </p>
             </div>
           )}
 
+          {/* TAB 7: COOKIE POLICY */}
           {activeTab === 'cookies' && (
-            <div className="space-y-4">
+            <div className="space-y-4 animate-in fade-in">
               <h2 className="font-editorial text-2xl font-bold text-[#181818]">
-                Cookie Policy
+                Cookie & Storage Policy
               </h2>
               <p>
-                We use strictly necessary functional cookies and local browser storage to preserve your active shopping bag items, coupon codes, and wishlist across page reloads. We do not deploy invasive third-party cross-site trackers.
+                {BRAND_CONFIG.brandName} uses essential cookies and local browser storage strictly to preserve your cart contents, coupon selections, and wishlist across page reloads. We do not use intrusive third-party cross-site behavioral tracking scripts.
               </p>
             </div>
           )}

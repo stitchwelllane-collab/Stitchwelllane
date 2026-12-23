@@ -26,9 +26,11 @@ import { Checkout } from './components/Checkout';
 import { AccountView } from './components/AccountView';
 import { OrderTracking } from './components/OrderTracking';
 import { AboutUs } from './components/AboutUs';
+import { OurWork } from './components/OurWork';
 import { ContactUs } from './components/ContactUs';
 import { PoliciesView } from './components/PoliciesView';
 import { AdminDashboard } from './components/AdminDashboard';
+import { AdminLoginPage } from './components/AdminLoginPage';
 import { CartDrawer } from './components/CartDrawer';
 import { SearchModal } from './components/SearchModal';
 import { QuickViewModal } from './components/QuickViewModal';
@@ -36,6 +38,19 @@ import { Footer } from './components/Footer';
 
 const AppContent: React.FC = () => {
   const { currentRoute } = useShop();
+
+  // =========================================================================
+  // DEDICATED ADMIN PORTAL ROUTE (/admin)
+  // When on the admin route, render ONLY the dedicated Admin Dashboard interface.
+  // The customer storefront (Header, AnnouncementBar, Footer, CartDrawer)
+  // is completely decoupled from the administration console.
+  // =========================================================================
+  if (currentRoute === 'admin_login') {
+    return <AdminLoginPage />;
+  }
+  if (currentRoute === 'admin_dashboard') {
+    return <AdminDashboard />;
+  }
 
   return (
     <div className="min-h-screen flex flex-col bg-[#FAF8F5] text-[#181818] antialiased">
@@ -45,7 +60,7 @@ const AppContent: React.FC = () => {
       {/* 2. Top Navigation Bar */}
       <Header />
 
-      {/* 3. Main Views */}
+      {/* 3. Main Customer Views */}
       <main className="flex-1">
         {currentRoute === 'home' && (
           <>
@@ -69,9 +84,9 @@ const AppContent: React.FC = () => {
         {currentRoute === 'account' && <AccountView />}
         {currentRoute === 'tracking' && <OrderTracking />}
         {currentRoute === 'about' && <AboutUs />}
+        {currentRoute === 'our-work' && <OurWork />}
         {currentRoute === 'contact' && <ContactUs />}
         {currentRoute === 'policies' && <PoliciesView />}
-        {currentRoute === 'admin' && <AdminDashboard />}
       </main>
 
       {/* 4. Global Modals & Drawers */}

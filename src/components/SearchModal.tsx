@@ -1,21 +1,16 @@
 import React, { useState } from 'react';
 import { Search, X, ArrowRight } from 'lucide-react';
 import { useShop } from '../context/ShopContext';
+import { getCategoryLabel, getProductCategories, productMatchesSearchQuery } from '../data/categories';
 
 export const SearchModal: React.FC = () => {
-  const { isSearchOpen, setIsSearchOpen, products, navigate } = useShop();
+  const { isSearchOpen, setIsSearchOpen, products, navigate, setShopFilters } = useShop();
   const [query, setQuery] = useState('');
 
   if (!isSearchOpen) return null;
 
   const results = query.trim()
-    ? products.filter(
-        (p) =>
-          p.name.toLowerCase().includes(query.toLowerCase()) ||
-          p.category.toLowerCase().includes(query.toLowerCase()) ||
-          p.fabricComposition.toLowerCase().includes(query.toLowerCase()) ||
-          p.occasion.toLowerCase().includes(query.toLowerCase())
-      )
+    ? products.filter((p) => productMatchesSearchQuery(p, query))
     : [];
 
   const handleProductSelect = (productId: string) => {
@@ -23,7 +18,20 @@ export const SearchModal: React.FC = () => {
     navigate('product', { productId });
   };
 
-  const popularSearches = ['Linen Shirts', 'Pleated Trousers', 'Festive Kurta', 'Midi Dress', 'Supima Tee', 'Blazers'];
+  const handleSearchInShop = () => {
+    if (!query.trim()) return;
+    setShopFilters((prev) => ({
+      ...prev,
+      category: 'all',
+      gender: 'all',
+      occasion: 'all',
+      searchQuery: query.trim(),
+    }));
+    setIsSearchOpen(false);
+    navigate('shop');
+  };
+
+  const popularSearches = ['Sharara & Plazzo', 'Kurti', 'Gown', 'Cord Set', 'Lehenga', 'Saree', 'Choli', 'Ethnic Wear', 'Festive Kurtas', 'Western Wear'];
 
   return (
     <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-sm flex items-start justify-center pt-20 px-4 animate-in fade-in duration-150">
@@ -33,12 +41,23 @@ export const SearchModal: React.FC = () => {
           <Search className="w-5 h-5 text-[#736E66] shrink-0" />
           <input
             type="text"
-            placeholder="Search for linen shirts, pleated trousers, silk kurtas, dresses..."
+            placeholder="Search sharara, kurti, gown, cord set, saree..."
             value={query}
             onChange={(e) => setQuery(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter' && query.trim()) handleSearchInShop();
+            }}
             autoFocus
             className="w-full bg-transparent text-[#181818] placeholder-[#948D81] text-base focus:outline-none"
           />
+          {query && (
+            <button
+              onClick={handleSearchInShop}
+              className="px-2.5 py-1 bg-[#181818] text-white text-xs font-semibold rounded hover:bg-[#2C2C2C] shrink-0"
+            >
+              View All ({results.length})
+            </button>
+          )}
           {query && (
             <button
               onClick={() => setQuery('')}
@@ -97,7 +116,7 @@ export const SearchModal: React.FC = () => {
                         {product.name}
                       </h4>
                       <p className="text-xs text-[#736E66] mt-0.5">
-                        {product.fabricComposition} · {product.category.toUpperCase()}
+                        {product.fabricComposition} · {getProductCategories(product).map((k) => getCategoryLabel(k)).join(' · ')}
                       </p>
                       <div className="flex items-center gap-2 mt-1">
                         <span className="text-sm font-semibold text-[#181818] tabular-nums">

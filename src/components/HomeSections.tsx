@@ -1,6 +1,9 @@
 import React, { useState } from 'react';
 import { ArrowRight, Star, ShieldCheck, Truck, RefreshCw, Sparkles, Check, Copy, Heart, Instagram } from 'lucide-react';
 import { useShop } from '../context/ShopContext';
+import { formatISTDateTime, getCouponStatus } from '../utils/couponUtils';
+import { useShowcase, shortTitle } from '../hooks/useShowcase';
+import { BRAND_CONFIG } from '../data/brandConfig';
 import { ProductCard } from './ProductCard';
 
 // 1. New Arrivals Section
@@ -81,44 +84,14 @@ export const BestSellersSection: React.FC = () => {
 export const ShopByOccasionSection: React.FC = () => {
   const { navigate, setShopFilters } = useShop();
 
-  const occasions = [
-    {
-      id: 'casual',
-      title: 'Casual Wear',
-      description: 'Relaxed linen shirts, selvedge overshirts & breezy bottoms',
-      image: '/src/assets/images/collection_mens_tailored_1792179896681.jpg',
-    },
-    {
-      id: 'office',
-      title: 'Work & Office Wear',
-      description: 'Pleated wool trousers, crisp poplin shirts & modern blazers',
-      image: '/src/assets/images/product_charcoal_trousers_1792179972104.jpg',
-    },
-    {
-      id: 'festive',
-      title: 'Festive & Celebration',
-      description: 'Handloom raw silk kurtas, zari plackets & occasion drapes',
-      image: '/src/assets/images/product_chanderi_kurta_1792179970068.jpg',
-    },
-    {
-      id: 'party',
-      title: 'Evening & Party Wear',
-      description: 'Asymmetric modal-silk dresses, structured dinner tailoring',
-      image: '/src/assets/images/collection_womens_contemporary_1792179896644.jpg',
-    },
-    {
-      id: 'everyday',
-      title: 'Everyday Essentials',
-      description: 'Heavyweight 260 GSM Supima tees and wardrobe basics',
-      image: '/src/assets/images/product_supima_tee_1792179970901.jpg',
-    },
-    {
-      id: 'seasonal',
-      title: 'Seasonal Collections',
-      description: 'Transitional autumn layers and cool breathable textiles',
-      image: '/src/assets/images/hero_fashion_editorial_1792179895668.jpg',
-    },
-  ];
+  const showcase = useShowcase(4);
+  const occasions = showcase.map((p) => ({
+    key: p.id,
+    id: p.occasion || 'festive',
+    title: shortTitle(p),
+    description: (p.shortSummary || p.material || '').slice(0, 80),
+    image: p.images[0],
+  }));
 
   const handleOccasionClick = (occasionId: string) => {
     setShopFilters((prev) => ({
@@ -147,7 +120,7 @@ export const ShopByOccasionSection: React.FC = () => {
       <div className="grid grid-cols-2 lg:grid-cols-3 gap-4 sm:gap-6">
         {occasions.map((occ) => (
           <div
-            key={occ.id}
+            key={occ.key}
             onClick={() => handleOccasionClick(occ.id)}
             className="group relative cursor-pointer overflow-hidden rounded-lg bg-[#EFE9DF] border border-[#DDD4C5] aspect-[4/3] flex flex-col justify-end p-5 transition-transform duration-300 hover:shadow-md"
           >
@@ -183,8 +156,8 @@ export const FeaturedEditorialSection: React.FC = () => {
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 lg:gap-12 items-center">
           <div className="lg:col-span-6 aspect-[4/3] rounded-lg overflow-hidden shadow-lg border border-[#DDD4C5]">
             <img
-              src="/src/assets/images/editorial_craftsmanship_fabric_1792179896569.jpg"
-              alt="Tailoring craftsmanship and pure handloom fabrics at StitchwellLane"
+              src="/images/editorial_craftsmanship_fabric.jpg"
+              alt="Handcrafted sequin needlework and pure textiles at Stitchwelllane (SL)"
               referrerPolicy="no-referrer"
               className="w-full h-full object-cover"
             />
@@ -195,16 +168,16 @@ export const FeaturedEditorialSection: React.FC = () => {
               The Atelier Philosophy
             </span>
             <h2 className="text-3xl sm:text-4xl font-editorial font-bold text-[#181818] leading-tight">
-              Slow Tailoring & Handloom Integrity
+              Artisanal Needlework & Enduring Poise
             </h2>
             <p className="text-sm sm:text-base text-[#524E47] leading-relaxed">
-              At StitchwellLane, every stitch is an ode to patience. We collaborate directly with artisanal weaving clusters across Tamil Nadu, West Bengal, and Bihar, blending time-honored handloom textiles with sharp, modern architectural silhouettes.
+              At StitchwellLane, every garment is an ode to patience. We partner with skilled needlework artisans and heritage weaving communities, blending time-honored embroidery techniques with contemporary silhouette clarity.
             </p>
             <p className="text-sm text-[#524E47] leading-relaxed">
-              No plastic synthetics, no disposable fast-fashion cycles. Just enduring garments cut to be worn, loved, and passed down.
+              No disposable fast-fashion cycles. Just enduring festive suits, sequin anarkalis, and silk velvet kurtas cut to be worn, loved, and passed down through generations.
             </p>
 
-            <div className="pt-2">
+            <div className="pt-2 flex flex-wrap gap-3">
               <button
                 onClick={() => {
                   setShopFilters((prev) => ({ ...prev, category: 'all' }));
@@ -213,6 +186,12 @@ export const FeaturedEditorialSection: React.FC = () => {
                 className="px-6 py-3 bg-[#181818] text-[#FAF8F5] text-xs font-semibold tracking-wider uppercase rounded hover:bg-[#2F2E2C] transition-colors shadow-sm cursor-pointer"
               >
                 Discover the Collection
+              </button>
+              <button
+                onClick={() => navigate('our-work')}
+                className="px-6 py-3 bg-white text-[#181818] border border-[#D5CBB9] text-xs font-semibold tracking-wider uppercase rounded hover:bg-[#F3EFE8] transition-colors shadow-xs cursor-pointer"
+              >
+                Our Craft & Process &rarr;
               </button>
             </div>
           </div>
@@ -243,6 +222,12 @@ export const SpecialOffersBanner: React.FC = () => {
     }
   };
 
+  const activeCoupons = coupons.filter((coupon) => getCouponStatus(coupon) === 'Active');
+
+  if (activeCoupons.length === 0) {
+    return null;
+  }
+
   return (
     <section className="py-14 px-4 sm:px-6 lg:px-8 max-w-7xl mx-auto border-b border-[#E8E2D6]">
       <div className="text-center max-w-xl mx-auto mb-8">
@@ -264,7 +249,7 @@ export const SpecialOffersBanner: React.FC = () => {
       )}
 
       <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-        {coupons.map((coupon) => (
+        {activeCoupons.map((coupon) => (
           <div
             key={coupon.code}
             onClick={() => handleCopy(coupon.code)}
@@ -293,9 +278,11 @@ export const SpecialOffersBanner: React.FC = () => {
                 {coupon.description}
               </p>
             </div>
-            <div className="mt-4 pt-2 border-t border-[#F0ECE1] flex items-center justify-between text-[11px] text-[#736E66]">
-              <span>Terms: Valid on all Indian orders</span>
-              <span className="font-medium text-[#181818]">Min ₹{coupon.minOrderValue.toLocaleString('en-IN')}</span>
+            <div className="mt-4 pt-2 border-t border-[#F0ECE1] flex items-center justify-between gap-2 text-[11px] text-[#736E66]">
+              <span>
+                {coupon.expiryDate ? `Valid until ${formatISTDateTime(coupon.expiryDate)}` : 'Terms: Valid on all Indian orders'}
+              </span>
+              <span className="font-medium text-[#181818] shrink-0">Min ₹{coupon.minOrderValue.toLocaleString('en-IN')}</span>
             </div>
           </div>
         ))}
@@ -309,28 +296,28 @@ export const WhyChooseUsSection: React.FC = () => {
   const pillars = [
     {
       icon: Sparkles,
-      title: 'Quality-Focused Clothing',
-      text: 'Long-staple Supima cotton, Normandy flax, and mulberry silks with durable double-needle lockstitches.',
+      title: 'Artisanal Needlework',
+      text: 'Mulberry silk velvet, pure georgette, and modal cotton embellished with authentic Chikankari and gold zari.',
     },
     {
       icon: Heart,
-      title: 'Thoughtfully Curated Styles',
-      text: 'Timeless silhouettes designed to flatter Indian body types, avoiding trend cycles and fast-fashion waste.',
+      title: 'Thoughtfully Curated Fits',
+      text: 'Timeless festive silhouettes with generous seam margins for effortless personal tailoring adjustments.',
     },
     {
       icon: ShieldCheck,
-      title: '100% Secure INR Payments',
+      title: '100% Secure INR Checkout',
       text: 'Encrypted Razorpay gateway supporting UPI (GPay, PhonePe, Paytm), RuPay, Credit/Debit Cards, and COD.',
     },
     {
       icon: Truck,
-      title: 'Reliable All-India Shipping',
-      text: 'Partnership with Delhivery and Blue Dart with live order milestone tracking and dispatch alerts.',
+      title: 'Prompt Express Dispatch',
+      text: 'Hand-steamed and dispatched within 24–48 hours with live SMS and email milestone tracking.',
     },
     {
       icon: RefreshCw,
-      title: 'Easy 7-Day Doorstep Returns',
-      text: 'Hassle-free reverse pick-up service across 19,000+ Indian pincodes with instant refund assistance.',
+      title: `${BRAND_CONFIG.policies.returnWindowDays}-Day Store Exchange`,
+      text: `Bring it to our store within ${BRAND_CONFIG.policies.returnWindowDays} days with your order ID or invoice and we will replace it.`,
     },
   ];
 
@@ -348,7 +335,7 @@ export const WhyChooseUsSection: React.FC = () => {
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-6">
         {pillars.map((item, idx) => {
           const Icon = item.icon;
-          return (
+  return (
             <div
               key={idx}
               className="bg-white p-5 rounded-lg border border-[#E8E2D6] flex flex-col items-start space-y-3"
@@ -470,28 +457,13 @@ export const CustomerReviewsSection: React.FC = () => {
 
 // 8. Instagram / Social Inspiration Gallery
 export const InstagramGallerySection: React.FC = () => {
-  const lookbook = [
-    {
-      title: 'Autumnal Tailoring',
-      tag: '@stitchwelllane',
-      image: '/src/assets/images/hero_fashion_editorial_1792179895668.jpg',
-    },
-    {
-      title: 'Linen Essentials',
-      tag: '#StitchwellMen',
-      image: '/src/assets/images/collection_mens_tailored_1792179896681.jpg',
-    },
-    {
-      title: 'Fluid Drapery',
-      tag: '#StitchwellWomen',
-      image: '/src/assets/images/collection_womens_contemporary_1792179896644.jpg',
-    },
-    {
-      title: 'Textile Craft',
-      tag: '#AtelierStitchwell',
-      image: '/src/assets/images/editorial_craftsmanship_fabric_1792179896569.jpg',
-    },
-  ];
+  const showcase = useShowcase(4);
+  const tags = ['@stitchwelllane', '#StitchwellFestive', '#StitchwellCouture', '#AtelierStitchwell'];
+  const lookbook = showcase.map((p, idx) => ({
+    title: `${shortTitle(p)}${p.sku ? ` (${p.sku})` : ''}`,
+    tag: tags[idx % tags.length],
+    image: p.images[0],
+  }));
 
   return (
     <section className="py-16 px-4 sm:px-6 lg:px-8 max-w-7xl mx-auto border-b border-[#E8E2D6]">
