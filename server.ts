@@ -28,9 +28,11 @@ import {
 } from './src/utils/couponUtils.ts';
 import { dbEnabled, loadFromDb, saveToDb, flushWrites, acquireLock, saveImage, readImage } from './src/server/db.ts';
 import {
+  addProductToPurchaseBatch,
   BatchVersionConflictError,
   buildProductFinderResults,
   buildReportsBundle,
+  cancelPurchaseBatch,
   createPurchaseBatch,
   DEFAULT_PROFIT_SETTINGS,
   ensureInventoryCollections,
@@ -39,6 +41,7 @@ import {
   generateNextSku,
   generateNextSupplierId,
   generateStructuredSku,
+  getBatchPaidAndOutstanding,
   LOW_STOCK_THRESHOLD,
   normalizeSku,
   recordInventoryMovement,
@@ -48,10 +51,16 @@ import {
   sanitizePublicProduct,
   syncOrderPlacementToLedger,
   totalProductStock,
+  updatePurchaseBatch,
   updatePurchaseBatchCosts,
 } from './src/server/inventoryService.ts';
 import { normalizeSupplierProductCode } from './src/utils/skuUtils.ts';
-import { generateAdminReportPdfBuffer, ReportTypeKey } from './src/server/reportExport.ts';
+import {
+  generateAdminReportPdfBuffer,
+  generatePurchaseBatchInvoicePdfBuffer,
+  generateSuppliersExcelBuffer,
+  ReportTypeKey,
+} from './src/server/reportExport.ts';
 
 dotenv.config();
 
@@ -4272,21 +4281,32 @@ Guidelines:
   app.get('/api/admin/suppliers', requireAdmin, (_req, res) => {
     ensureInventoryCollections(store);
     const enriched = store.suppliers!.map((s) => {
-      const batches = store.purchaseBatches!.filter((b) => b.supplierId === s.id);
-      const totalUnits = batches.reduce((acc, b) => acc + b.quantityPurchased, 0);
-      const totalSpend = batches.reduce((acc, b) => acc + b.totalLandedCost, 0);
-      const lastPurchaseDate = batches
+      const allBatches = store.purchaseBatches!.filter((b) => b.supplierId === s.id);
+      const activeBatches = allBatches.filter((b) => b.status !== 'cancelled');
+      const totalUnits = activeBatches.reduce((acc, b) => acc + b.quantityPurchased, 0);
+      const totalSpend = Math.round(activeBatches.reduce((acc, b) => acc + b.totalLandedCost, 0) * 100) / 100;
+      const totalPaid = Math.round(
+        activeBatches.reduce((acc, b) => acc + getBatchPaidAndOutstanding(b).paidAmount, 0) * 100
+      ) / 100;
+      const totalOutstanding = Math.round(
+        activeBatches.reduce((acc, b) => acc + getBatchPaidAndOutstanding(b).outstanding, 0) * 100
+      ) / 100;
+      const lastPurchaseDate = activeBatches
         .map((b) => b.purchaseDate)
         .sort()
         .reverse()[0] || null;
       return {
         ...s,
-        batchCount: batches.length,
+        batchCount: allBatches.length,
+        activeBatchCount: activeBatches.length,
         totalUnitsPurchased: totalUnits,
         totalPurchaseSpend: totalSpend,
+        totalPaid,
+        totalOutstanding,
         lastPurchaseDate,
       };
     });
+    res.setHeader('Cache-Control', 'private, no-store, no-cache, must-revalidate');
     res.json(enriched);
   });
 
@@ -4295,6 +4315,10 @@ Guidelines:
     const { name, shopName, marketLocation, mobile, whatsapp, address, city, state, gstNumber, notes } = req.body;
     if (!name || !shopName || !mobile) {
       return res.status(400).json({ error: 'Supplier name, shop/market name, and mobile number are required' });
+    }
+    const cleanGst = gstNumber ? String(gstNumber).trim().toUpperCase() : '';
+    if (cleanGst && !/^[0-9A-Z]{15}$/.test(cleanGst)) {
+      return res.status(400).json({ error: 'GSTIN must be 15 alphanumeric characters (or leave blank).' });
     }
     const nowIso = new Date().toISOString();
     const supplier: Supplier = {
@@ -4307,7 +4331,7 @@ Guidelines:
       address: String(address || marketLocation || '').trim(),
       city: String(city || 'Surat').trim(),
       state: String(state || 'Gujarat').trim(),
-      gstNumber: gstNumber ? String(gstNumber).trim().toUpperCase() : undefined,
+      gstNumber: cleanGst || undefined,
       notes: notes ? String(notes).trim() : undefined,
       createdAt: nowIso,
       updatedAt: nowIso,
@@ -4322,9 +4346,28 @@ Guidelines:
     const idx = store.suppliers!.findIndex((s) => s.id === req.params.id);
     if (idx === -1) return res.status(404).json({ error: 'Supplier not found' });
     const existing = store.suppliers![idx];
+    const nextName = req.body.name !== undefined ? String(req.body.name).trim() : existing.name;
+    const nextShop = req.body.shopName !== undefined ? String(req.body.shopName).trim() : existing.shopName;
+    const nextMobile = req.body.mobile !== undefined ? String(req.body.mobile).trim() : existing.mobile;
+    if (!nextName || !nextShop || !nextMobile) {
+      return res.status(400).json({ error: 'Supplier name, shop/market name, and mobile number are required' });
+    }
+    const nextGst = req.body.gstNumber !== undefined ? String(req.body.gstNumber || '').trim().toUpperCase() : existing.gstNumber || '';
+    if (nextGst && !/^[0-9A-Z]{15}$/.test(nextGst)) {
+      return res.status(400).json({ error: 'GSTIN must be 15 alphanumeric characters (or leave blank).' });
+    }
     const updated: Supplier = {
       ...existing,
-      ...req.body,
+      name: nextName,
+      shopName: nextShop,
+      marketLocation: req.body.marketLocation !== undefined ? String(req.body.marketLocation || '').trim() : existing.marketLocation,
+      mobile: nextMobile,
+      whatsapp: req.body.whatsapp !== undefined ? String(req.body.whatsapp || nextMobile).trim() : existing.whatsapp,
+      address: req.body.address !== undefined ? String(req.body.address || '').trim() : existing.address,
+      city: req.body.city !== undefined ? String(req.body.city || 'Surat').trim() : existing.city,
+      state: req.body.state !== undefined ? String(req.body.state || 'Gujarat').trim() : existing.state,
+      gstNumber: nextGst || undefined,
+      notes: req.body.notes !== undefined ? String(req.body.notes || '').trim() || undefined : existing.notes,
       id: existing.id,
       createdAt: existing.createdAt,
       updatedAt: new Date().toISOString(),
@@ -4355,6 +4398,7 @@ Guidelines:
     if (req.query.supplierId) {
       list = list.filter((b) => b.supplierId === req.query.supplierId);
     }
+    res.setHeader('Cache-Control', 'private, no-store, no-cache, must-revalidate');
     res.json(list);
   });
 
@@ -4364,22 +4408,40 @@ Guidelines:
       saveStore(store);
       res.status(201).json(batch);
     } catch (err: any) {
-      res.status(400).json({ error: err?.message || 'Failed to record purchase batch' });
+      const msg = err?.message || 'Failed to record purchase batch';
+      res.status(msg.includes('Duplicate batch') ? 409 : 400).json({ error: msg });
     }
   });
 
-  app.patch('/api/admin/batches/:id', requireAdmin, (req, res) => {
+  const handleBatchUpdate = (req: express.Request, res: express.Response) => {
     try {
-      const result = updatePurchaseBatchCosts(
-        store,
-        req.params.id,
-        {
-          buyPerPc: req.body?.buyPerPc,
-          extra: req.body?.extra,
-          expectedVersion: req.body?.expectedVersion,
-        },
-        'admin'
-      );
+      const body = req.body || {};
+      const isCostOnly =
+        (body.buyPerPc !== undefined || body.extra !== undefined) &&
+        body.quantityPurchased === undefined &&
+        body.gstRate === undefined &&
+        body.gstAmount === undefined &&
+        body.supplierId === undefined &&
+        body.supplierProductCode === undefined &&
+        body.purchaseDate === undefined &&
+        body.invoiceNumber === undefined &&
+        body.paymentStatus === undefined &&
+        body.paidAmount === undefined &&
+        body.notes === undefined;
+
+      const result = isCostOnly
+        ? updatePurchaseBatchCosts(
+            store,
+            req.params.id,
+            {
+              buyPerPc: body.buyPerPc,
+              extra: body.extra,
+              expectedVersion: body.expectedVersion,
+            },
+            'admin'
+          )
+        : updatePurchaseBatch(store, req.params.id, body, 'admin');
+
       if (result.edits.length > 0) {
         saveStore(store);
       }
@@ -4392,8 +4454,78 @@ Guidelines:
           currentBatch: err.currentBatch,
         });
       }
-      const msg = err?.message || 'Failed to update batch costs';
+      const msg = err?.message || 'Failed to update batch';
       res.status(msg === 'Purchase batch not found' ? 404 : 400).json({ error: msg });
+    }
+  };
+
+  app.patch('/api/admin/batches/:id', requireAdmin, handleBatchUpdate);
+  app.put('/api/admin/batches/:id', requireAdmin, handleBatchUpdate);
+
+  app.post('/api/admin/batches/:id/items', requireAdmin, (req, res) => {
+    try {
+      const result = addProductToPurchaseBatch(store, req.params.id, req.body || {}, 'admin');
+      saveStore(store);
+      res.status(201).json(result);
+    } catch (err: any) {
+      const msg = err?.message || 'Failed to add product to batch';
+      res.status(msg === 'Purchase batch not found' ? 404 : 400).json({ error: msg });
+    }
+  });
+
+  app.post('/api/admin/batches/:id/cancel', requireAdmin, (req, res) => {
+    try {
+      const batch = cancelPurchaseBatch(store, req.params.id, req.body?.reason || 'Cancelled by admin', 'admin');
+      saveStore(store);
+      res.json({ success: true, batch });
+    } catch (err: any) {
+      const msg = err?.message || 'Failed to cancel batch';
+      res.status(msg === 'Purchase batch not found' ? 404 : 400).json({ error: msg });
+    }
+  });
+
+  app.get('/api/admin/batches/:id/invoice.pdf', requireAdmin, async (req, res) => {
+    try {
+      ensureInventoryCollections(store);
+      const batch = store.purchaseBatches!.find((b) => b.id === req.params.id);
+      if (!batch) return res.status(404).json({ error: 'Purchase batch not found' });
+      const supplier = store.suppliers!.find((s) => s.id === batch.supplierId) || null;
+      const pdfBuf = await generatePurchaseBatchInvoicePdfBuffer(batch, supplier);
+      res.setHeader('Content-Type', 'application/pdf');
+      res.setHeader('Cache-Control', 'private, no-store, no-cache, must-revalidate');
+      res.setHeader('Content-Disposition', `inline; filename="Purchase-${batch.id}.pdf"`);
+      res.send(pdfBuf);
+    } catch (err: any) {
+      res.status(500).json({ error: err?.message || 'Failed to generate purchase invoice PDF' });
+    }
+  });
+
+  app.get('/api/admin/purchases/export/excel', requireAdmin, (_req, res) => {
+    try {
+      ensureInventoryCollections(store);
+      const buf = generateSuppliersExcelBuffer(store.suppliers!, store.purchaseBatches!, store.batchCostEdits || []);
+      res.setHeader('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
+      res.setHeader('Cache-Control', 'private, no-store, no-cache, must-revalidate');
+      res.setHeader('Content-Disposition', 'attachment; filename="Stitchwelllane-Suppliers-Purchases.xlsx"');
+      res.send(buf);
+    } catch (err: any) {
+      res.status(500).json({ error: err?.message || 'Failed to export Excel report' });
+    }
+  });
+
+  app.get('/api/admin/purchases/export/pdf', requireAdmin, async (req, res) => {
+    try {
+      const type = (String(req.query.type || 'purchaseCostReport') === 'supplierWisePurchase'
+        ? 'supplierWisePurchase'
+        : 'purchaseCostReport') as ReportTypeKey;
+      const bundle = buildReportsBundle(store);
+      const pdfBuf = await generateAdminReportPdfBuffer(type, bundle);
+      res.setHeader('Content-Type', 'application/pdf');
+      res.setHeader('Cache-Control', 'private, no-store, no-cache, must-revalidate');
+      res.setHeader('Content-Disposition', `attachment; filename="Stitchwelllane-${type}.pdf"`);
+      res.send(pdfBuf);
+    } catch (err: any) {
+      res.status(500).json({ error: err?.message || 'Failed to export PDF report' });
     }
   });
 
@@ -4403,6 +4535,7 @@ Guidelines:
     if (req.query.batchId) {
       edits = edits.filter((e) => e.batchId === req.query.batchId);
     }
+    res.setHeader('Cache-Control', 'private, no-store, no-cache, must-revalidate');
     res.json(edits);
   });
 
@@ -4411,7 +4544,7 @@ Guidelines:
     const idx = store.purchaseBatches!.findIndex((b) => b.id === req.params.id);
     if (idx === -1) return res.status(404).json({ error: 'Purchase batch not found' });
     const [removed] = store.purchaseBatches!.splice(idx, 1);
-    if (removed.remainingQuantity > 0) {
+    if (removed.status !== 'cancelled' && removed.remainingQuantity > 0) {
       try {
         recordInventoryMovement(
           store,
@@ -4427,6 +4560,38 @@ Guidelines:
         // Product may already be deleted
       }
     }
+    // Reverse any extra item line stock if still remaining & active
+    if (removed.status !== 'cancelled') {
+      for (const item of removed.items || []) {
+        if (item.remainingQuantity > 0) {
+          try {
+            recordInventoryMovement(
+              store,
+              {
+                productId: item.productId,
+                type: 'adjustment',
+                quantity: -item.remainingQuantity,
+                size: item.size,
+                reason: `Removed batch ${removed.id} line ${item.productCode}`,
+              },
+              'admin'
+            );
+          } catch {
+            // ignore
+          }
+        }
+      }
+    }
+    store.batchCostEdits!.unshift({
+      id: `EDIT-${Date.now()}-${Math.floor(Math.random() * 10000)}`,
+      batchId: removed.id,
+      field: 'status',
+      oldValue: removed.status || 'active',
+      newValue: 'deleted',
+      editedAt: new Date().toISOString(),
+      editedBy: 'admin',
+      note: `Deleted batch ${removed.id} (${removed.productCode}, ₹${removed.totalLandedCost})`,
+    });
     saveStore(store);
     res.json({ success: true });
   });

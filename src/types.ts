@@ -454,14 +454,49 @@ export interface Supplier {
   updatedAt: string;
 }
 
+export type BatchEditFieldKey =
+  | 'purchasePrice'
+  | 'additionalCosts'
+  | 'quantityPurchased'
+  | 'gstRate'
+  | 'gstAmount'
+  | 'supplierId'
+  | 'supplierProductCode'
+  | 'purchaseDate'
+  | 'invoiceNumber'
+  | 'paymentStatus'
+  | 'paidAmount'
+  | 'status'
+  | 'items'
+  | 'notes';
+
 export interface BatchCostEdit {
   id: string;
   batchId: string;
-  field: 'purchasePrice' | 'additionalCosts';
-  oldValue: number;
-  newValue: number;
+  field: BatchEditFieldKey;
+  oldValue: number | string;
+  newValue: number | string;
   editedAt: string;
   editedBy: string;
+  note?: string;
+}
+
+export interface PurchaseBatchItem {
+  id: string;
+  productId: string;
+  productCode: string;
+  productName: string;
+  supplierProductCode?: string;
+  quantityPurchased: number;
+  remainingQuantity: number;
+  purchasePrice: number;
+  additionalCosts: number;
+  gstRate: number;
+  gstAmount?: number;
+  totalLandedCost: number;
+  landedCostPerUnit: number;
+  size?: string;
+  addedAt: string;
 }
 
 export interface PurchaseBatch {
@@ -476,15 +511,24 @@ export interface PurchaseBatch {
   marketLocation: string;
   supplierCity: string;
   supplierMobile: string;
+  invoiceNumber?: string;
   purchaseDate: string; // YYYY-MM-DD
   quantityPurchased: number;
   remainingQuantity: number;
   purchasePrice: number; // per piece INR
   additionalCosts: number; // total batch extra cost (transport, stitching, packaging)
-  totalLandedCost: number; // (purchasePrice * quantityPurchased) + additionalCosts
+  totalLandedCost: number; // (purchasePrice * quantityPurchased) + additionalCosts (+ extra item lines)
   landedCostPerUnit: number; // per-piece landed cost INR (full internal precision; UI renders whole rupees)
   sellingPriceSnapshot: number;
   gstRate: number;
+  gstAmount?: number;
+  paymentStatus?: 'paid' | 'partial' | 'unpaid';
+  paidAmount?: number;
+  status?: 'active' | 'cancelled';
+  cancelledAt?: string;
+  cancelledReason?: string;
+  items?: PurchaseBatchItem[];
+  idempotencyKey?: string;
   sizeBreakdown?: ProductVariantSize[];
   notes?: string;
   createdAt: string;

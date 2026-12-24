@@ -1,5 +1,6 @@
 import {
   BatchCostEdit,
+  BatchEditFieldKey,
   FinderOrderLink,
   Order,
   Product,
@@ -7,6 +8,7 @@ import {
   ProductVariantSize,
   ProfitSettings,
   PurchaseBatch,
+  PurchaseBatchItem,
   StockMovement,
   StockMovementType,
   Supplier,
@@ -425,13 +427,58 @@ export interface CreatePurchaseBatchInput {
   productId: string;
   supplierId: string;
   supplierProductCode?: string;
+  invoiceNumber?: string;
   purchaseDate?: string;
   quantityPurchased: number;
   purchasePrice: number;
   additionalCosts?: number;
+  gstRate?: number;
+  gstAmount?: number;
+  paymentStatus?: 'paid' | 'partial' | 'unpaid';
+  paidAmount?: number;
+  idempotencyKey?: string;
   sizeBreakdown?: ProductVariantSize[];
   size?: string;
   notes?: string;
+}
+
+export function computeBatchCombinedTotal(batch: PurchaseBatch): {
+  totalLandedCost: number;
+  landedCostPerUnit: number;
+  totalUnits: number;
+} {
+  const baseTotal = Math.round((Number(batch.purchasePrice) * Math.max(0, Number(batch.quantityPurchased)) + Number(batch.additionalCosts || 0)) * 100) / 100;
+  const extraItemsTotal = Array.isArray(batch.items)
+    ? batch.items.reduce((acc, it) => acc + (Number(it.totalLandedCost) || 0), 0)
+    : 0;
+  const extraUnits = Array.isArray(batch.items)
+    ? batch.items.reduce((acc, it) => acc + Math.max(0, Number(it.quantityPurchased) || 0), 0)
+    : 0;
+  const totalLandedCost = Math.round((baseTotal + extraItemsTotal) * 100) / 100;
+  const totalUnits = Math.max(1, Math.round(Number(batch.quantityPurchased) || 0) + extraUnits);
+  const landedCostPerUnit = Number((baseTotal / Math.max(1, Math.round(Number(batch.quantityPurchased) || 0))).toFixed(4));
+  return { totalLandedCost, landedCostPerUnit, totalUnits };
+}
+
+export function getBatchPaidAndOutstanding(batch: PurchaseBatch): { paidAmount: number; outstanding: number; status: 'paid' | 'partial' | 'unpaid' } {
+  if (batch.status === 'cancelled') {
+    return { paidAmount: 0, outstanding: 0, status: 'paid' };
+  }
+  const total = Math.max(0, Number(batch.totalLandedCost) || 0);
+  if (batch.paymentStatus === 'paid') {
+    return { paidAmount: total, outstanding: 0, status: 'paid' };
+  }
+  if (batch.paymentStatus === 'unpaid') {
+    const paid = Math.max(0, Math.min(total, Number(batch.paidAmount) || 0));
+    return { paidAmount: paid, outstanding: Math.round((total - paid) * 100) / 100, status: paid > 0 ? 'partial' : 'unpaid' };
+  }
+  if (batch.paymentStatus === 'partial') {
+    const paid = Math.max(0, Math.min(total, Number(batch.paidAmount) || 0));
+    const rem = Math.round((total - paid) * 100) / 100;
+    return { paidAmount: paid, outstanding: rem, status: rem <= 0 ? 'paid' : paid > 0 ? 'partial' : 'unpaid' };
+  }
+  // Legacy batches without explicit paymentStatus default to paid so existing 39 records do not show false dues
+  return { paidAmount: total, outstanding: 0, status: 'paid' };
 }
 
 export function createPurchaseBatch(
@@ -440,6 +487,15 @@ export function createPurchaseBatch(
   actor = 'admin'
 ): PurchaseBatch {
   ensureInventoryCollections(store);
+  // Idempotency guard to prevent accidental duplicate inventory entries from double-clicks/retries
+  const cleanKey = input.idempotencyKey ? String(input.idempotencyKey).trim() : '';
+  if (cleanKey) {
+    const existing = store.purchaseBatches!.find((b) => b.idempotencyKey === cleanKey);
+    if (existing) {
+      throw new Error(`Duplicate batch submission blocked (already recorded as ${existing.id}).`);
+    }
+  }
+
   const product = store.products.find((p) => p.id === input.productId);
   if (!product) throw new Error('Product not found');
   const supplier = store.suppliers!.find((s) => s.id === input.supplierId);
@@ -456,6 +512,28 @@ export function createPurchaseBatch(
   const { totalLandedCost, landedCostPerUnit } = computeBatchTotals(purchasePrice, additionalCosts, qty);
   const nowIso = new Date().toISOString();
   const purchaseDate = (input.purchaseDate || nowIso.slice(0, 10)).slice(0, 10);
+
+  const gstRate =
+    input.gstRate !== undefined && input.gstRate !== null && Number.isFinite(Number(input.gstRate))
+      ? Math.max(0, Math.min(40, Math.round(Number(input.gstRate) * 100) / 100))
+      : getEffectiveGstRate(product.price, product.gstRatePercent);
+  const gstAmount =
+    input.gstAmount !== undefined && input.gstAmount !== null && String(input.gstAmount) !== ''
+      ? parseValidatedBatchMoney(input.gstAmount, 'GST Amount')
+      : undefined;
+
+  const paymentStatus: 'paid' | 'partial' | 'unpaid' | undefined =
+    input.paymentStatus === 'paid' || input.paymentStatus === 'partial' || input.paymentStatus === 'unpaid'
+      ? input.paymentStatus
+      : undefined;
+  const paidAmount =
+    paymentStatus === 'paid'
+      ? totalLandedCost
+      : paymentStatus === 'unpaid'
+      ? 0
+      : input.paidAmount !== undefined && input.paidAmount !== null && String(input.paidAmount) !== ''
+      ? Math.min(totalLandedCost, parseValidatedBatchMoney(input.paidAmount, 'Paid Amount'))
+      : undefined;
 
   if (!product.sku) {
     product.sku = generateNextSku(store.products, store.purchaseBatches);
@@ -477,6 +555,7 @@ export function createPurchaseBatch(
     marketLocation: supplier.marketLocation,
     supplierCity: supplier.city,
     supplierMobile: supplier.mobile,
+    invoiceNumber: input.invoiceNumber ? String(input.invoiceNumber).trim().toUpperCase() : undefined,
     purchaseDate,
     quantityPurchased: qty,
     remainingQuantity: qty,
@@ -485,7 +564,13 @@ export function createPurchaseBatch(
     totalLandedCost,
     landedCostPerUnit,
     sellingPriceSnapshot: product.price,
-    gstRate: getEffectiveGstRate(product.price, product.gstRatePercent),
+    gstRate,
+    gstAmount,
+    paymentStatus,
+    paidAmount,
+    status: 'active',
+    items: [],
+    idempotencyKey: cleanKey || undefined,
     sizeBreakdown: sizeSum > 0 ? input.sizeBreakdown!.filter((s) => (Number(s.stock) || 0) > 0) : undefined,
     notes: input.notes?.trim() || undefined,
     createdAt: nowIso,
@@ -592,6 +677,422 @@ export function updatePurchaseBatchCosts(
   }
 
   return { batch, edits };
+}
+
+export interface UpdatePurchaseBatchInput {
+  purchasePrice?: unknown;
+  buyPerPc?: unknown;
+  additionalCosts?: unknown;
+  extra?: unknown;
+  quantityPurchased?: unknown;
+  gstRate?: unknown;
+  gstAmount?: unknown;
+  supplierId?: unknown;
+  supplierProductCode?: unknown;
+  purchaseDate?: unknown;
+  invoiceNumber?: unknown;
+  paymentStatus?: unknown;
+  paidAmount?: unknown;
+  notes?: unknown;
+  expectedVersion?: string;
+}
+
+/**
+ * Full audited purchase batch editor. Never silently overwrites historical purchase data:
+ * every changed field is appended to batch.costEditHistory and store.batchCostEdits.
+ * Automatically adjusts product stock on quantity delta and recalculates landed cost.
+ */
+export function updatePurchaseBatch(
+  store: InventoryStoreLike,
+  batchId: string,
+  input: UpdatePurchaseBatchInput,
+  actor = 'admin'
+): { batch: PurchaseBatch; edits: BatchCostEdit[] } {
+  ensureInventoryCollections(store);
+  const batch = store.purchaseBatches!.find((b) => b.id === batchId);
+  if (!batch) throw new Error('Purchase batch not found');
+  if (batch.status === 'cancelled') {
+    throw new Error('Cancelled batches are locked to protect historical financial records.');
+  }
+
+  const currentVersion = batch.updatedAt || batch.createdAt;
+  if (input.expectedVersion !== undefined && input.expectedVersion !== currentVersion) {
+    throw new BatchVersionConflictError(
+      'This batch was modified in another session. Latest values have been loaded.',
+      batch
+    );
+  }
+
+  const nowIso = new Date().toISOString();
+  const edits: BatchCostEdit[] = [];
+  const pushEdit = (field: BatchEditFieldKey, oldValue: number | string, newValue: number | string, note?: string) => {
+    edits.push({
+      id: `EDIT-${Date.now()}-${Math.floor(Math.random() * 10000)}`,
+      batchId: batch.id,
+      field,
+      oldValue,
+      newValue,
+      editedAt: nowIso,
+      editedBy: actor,
+      note,
+    });
+  };
+
+  let costChanged = false;
+  const rawBuy = input.purchasePrice !== undefined ? input.purchasePrice : input.buyPerPc;
+  if (rawBuy !== undefined) {
+    const nextBuy = parseValidatedBatchMoney(rawBuy, 'Buy / Pc');
+    if (nextBuy !== batch.purchasePrice) {
+      pushEdit('purchasePrice', batch.purchasePrice, nextBuy);
+      batch.purchasePrice = nextBuy;
+      costChanged = true;
+    }
+  }
+
+  const rawExtra = input.additionalCosts !== undefined ? input.additionalCosts : input.extra;
+  if (rawExtra !== undefined) {
+    const nextExtra = parseValidatedBatchMoney(rawExtra, 'Extra');
+    if (nextExtra !== batch.additionalCosts) {
+      pushEdit('additionalCosts', batch.additionalCosts, nextExtra);
+      batch.additionalCosts = nextExtra;
+      costChanged = true;
+    }
+  }
+
+  if (input.quantityPurchased !== undefined) {
+    const nextQty = Math.round(Number(input.quantityPurchased));
+    if (!Number.isFinite(nextQty) || nextQty <= 0) {
+      throw new Error('Quantity purchased must be a positive whole number');
+    }
+    const delta = nextQty - batch.quantityPurchased;
+    if (delta !== 0) {
+      const nextRemaining = batch.remainingQuantity + delta;
+      if (nextRemaining < 0) {
+        throw new Error(
+          `Cannot reduce quantity below already-sold units (${batch.quantityPurchased - batch.remainingQuantity} sold).`
+        );
+      }
+      pushEdit('quantityPurchased', batch.quantityPurchased, nextQty, `Stock adjusted by ${delta > 0 ? '+' : ''}${delta}`);
+      batch.quantityPurchased = nextQty;
+      batch.remainingQuantity = nextRemaining;
+      costChanged = true;
+
+      const product = store.products.find((p) => p.id === batch.productId);
+      if (product) {
+        adjustProductSizesStock(product, delta);
+        store.stockMovements!.unshift({
+          id: `MOV-${Date.now()}-${Math.floor(Math.random() * 10000)}`,
+          productId: product.id,
+          productCode: batch.productCode,
+          productName: product.name,
+          batchId: batch.id,
+          supplierId: batch.supplierId,
+          type: 'adjustment',
+          quantityDelta: delta,
+          unitCost: batch.landedCostPerUnit,
+          reason: `Batch ${batch.id} quantity updated (${nextQty - delta} → ${nextQty})`,
+          createdBy: actor,
+          createdAt: nowIso,
+        });
+      }
+    }
+  }
+
+  if (input.gstRate !== undefined) {
+    const nextGst = Number(input.gstRate);
+    if (!Number.isFinite(nextGst) || nextGst < 0 || nextGst > 40) {
+      throw new Error('GST rate must be between 0% and 40%');
+    }
+    const cleanGst = Math.round(nextGst * 100) / 100;
+    if (cleanGst !== batch.gstRate) {
+      pushEdit('gstRate', batch.gstRate, cleanGst);
+      batch.gstRate = cleanGst;
+    }
+  }
+
+  if (input.gstAmount !== undefined) {
+    const nextGstAmt =
+      input.gstAmount === '' || input.gstAmount === null
+        ? undefined
+        : parseValidatedBatchMoney(input.gstAmount, 'GST Amount');
+    if ((nextGstAmt ?? 0) !== (batch.gstAmount ?? 0)) {
+      pushEdit('gstAmount', batch.gstAmount ?? 0, nextGstAmt ?? 0);
+      batch.gstAmount = nextGstAmt;
+    }
+  }
+
+  if (input.supplierId !== undefined && String(input.supplierId).trim() && String(input.supplierId).trim() !== batch.supplierId) {
+    const newSup = store.suppliers!.find((s) => s.id === String(input.supplierId).trim());
+    if (!newSup) throw new Error('Selected supplier not found');
+    pushEdit('supplierId', `${batch.supplierId} (${batch.supplierName})`, `${newSup.id} (${newSup.name})`);
+    batch.supplierId = newSup.id;
+    batch.supplierName = newSup.name;
+    batch.shopName = newSup.shopName;
+    batch.marketLocation = newSup.marketLocation;
+    batch.supplierCity = newSup.city;
+    batch.supplierMobile = newSup.mobile;
+  }
+
+  if (input.supplierProductCode !== undefined) {
+    const nextCode = normalizeSupplierProductCode(String(input.supplierProductCode || '')) || undefined;
+    if ((nextCode || '') !== (batch.supplierProductCode || '')) {
+      pushEdit('supplierProductCode', batch.supplierProductCode || '-', nextCode || '-');
+      batch.supplierProductCode = nextCode;
+    }
+  }
+
+  if (input.purchaseDate !== undefined) {
+    const nextDate = String(input.purchaseDate || '').trim().slice(0, 10);
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(nextDate)) {
+      throw new Error('Purchase date must be in YYYY-MM-DD format');
+    }
+    if (nextDate !== batch.purchaseDate) {
+      pushEdit('purchaseDate', batch.purchaseDate, nextDate);
+      batch.purchaseDate = nextDate;
+    }
+  }
+
+  if (input.invoiceNumber !== undefined) {
+    const nextInv = String(input.invoiceNumber || '').trim().toUpperCase() || undefined;
+    if ((nextInv || '') !== (batch.invoiceNumber || '')) {
+      pushEdit('invoiceNumber', batch.invoiceNumber || '-', nextInv || '-');
+      batch.invoiceNumber = nextInv;
+    }
+  }
+
+  if (input.notes !== undefined) {
+    const nextNotes = String(input.notes || '').trim() || undefined;
+    if ((nextNotes || '') !== (batch.notes || '')) {
+      pushEdit('notes', batch.notes || '-', nextNotes || '-');
+      batch.notes = nextNotes;
+    }
+  }
+
+  if (costChanged) {
+    const totals = computeBatchCombinedTotal(batch);
+    batch.totalLandedCost = totals.totalLandedCost;
+    batch.landedCostPerUnit = totals.landedCostPerUnit;
+  }
+
+  if (input.paymentStatus !== undefined) {
+    const nextStatus = String(input.paymentStatus).toLowerCase();
+    if (nextStatus === 'paid' || nextStatus === 'partial' || nextStatus === 'unpaid') {
+      if (nextStatus !== batch.paymentStatus) {
+        pushEdit('paymentStatus', batch.paymentStatus || 'paid', nextStatus);
+        batch.paymentStatus = nextStatus;
+      }
+      if (nextStatus === 'paid') {
+        batch.paidAmount = batch.totalLandedCost;
+      } else if (nextStatus === 'unpaid') {
+        batch.paidAmount = 0;
+      }
+    }
+  }
+
+  if (input.paidAmount !== undefined && batch.paymentStatus !== 'paid' && batch.paymentStatus !== 'unpaid') {
+    const nextPaid =
+      input.paidAmount === '' || input.paidAmount === null
+        ? 0
+        : Math.min(batch.totalLandedCost, parseValidatedBatchMoney(input.paidAmount, 'Paid Amount'));
+    if (nextPaid !== (batch.paidAmount ?? 0)) {
+      pushEdit('paidAmount', batch.paidAmount ?? 0, nextPaid);
+      batch.paidAmount = nextPaid;
+    }
+  }
+
+  if (edits.length > 0) {
+    batch.updatedAt = nowIso;
+    if (!Array.isArray(batch.costEditHistory)) batch.costEditHistory = [];
+    batch.costEditHistory.unshift(...edits);
+    store.batchCostEdits!.unshift(...edits);
+  }
+
+  return { batch, edits };
+}
+
+export interface AddBatchItemInput {
+  productId: string;
+  supplierProductCode?: string;
+  quantityPurchased: number;
+  purchasePrice: number;
+  additionalCosts?: number;
+  gstRate?: number;
+  gstAmount?: number;
+  size?: string;
+}
+
+/** Adds an extra product line to an existing purchase batch, adjusts inventory, and logs audit history. */
+export function addProductToPurchaseBatch(
+  store: InventoryStoreLike,
+  batchId: string,
+  input: AddBatchItemInput,
+  actor = 'admin'
+): { batch: PurchaseBatch; item: PurchaseBatchItem } {
+  ensureInventoryCollections(store);
+  const batch = store.purchaseBatches!.find((b) => b.id === batchId);
+  if (!batch) throw new Error('Purchase batch not found');
+  if (batch.status === 'cancelled') throw new Error('Cannot add products to a cancelled batch');
+
+  const product = store.products.find((p) => p.id === input.productId);
+  if (!product) throw new Error('Product not found');
+
+  const qty = Math.round(Number(input.quantityPurchased) || 0);
+  if (qty <= 0) throw new Error('Quantity must be greater than 0');
+
+  const purchasePrice = parseValidatedBatchMoney(input.purchasePrice ?? 0, 'Buy / Pc');
+  const additionalCosts = parseValidatedBatchMoney(input.additionalCosts ?? 0, 'Extra');
+  const { totalLandedCost, landedCostPerUnit } = computeBatchTotals(purchasePrice, additionalCosts, qty);
+  const gstRate =
+    input.gstRate !== undefined && Number.isFinite(Number(input.gstRate))
+      ? Math.max(0, Math.min(40, Math.round(Number(input.gstRate) * 100) / 100))
+      : getEffectiveGstRate(product.price, product.gstRatePercent);
+  const gstAmount =
+    input.gstAmount !== undefined && String(input.gstAmount) !== ''
+      ? parseValidatedBatchMoney(input.gstAmount, 'GST Amount')
+      : undefined;
+  const nowIso = new Date().toISOString();
+
+  const item: PurchaseBatchItem = {
+    id: `BITM-${Date.now()}-${Math.floor(Math.random() * 1000)}`,
+    productId: product.id,
+    productCode: normalizeSku(product.sku),
+    productName: product.name,
+    supplierProductCode: normalizeSupplierProductCode(input.supplierProductCode || product.supplierProductCode) || undefined,
+    quantityPurchased: qty,
+    remainingQuantity: qty,
+    purchasePrice,
+    additionalCosts,
+    gstRate,
+    gstAmount,
+    totalLandedCost,
+    landedCostPerUnit,
+    size: input.size || undefined,
+    addedAt: nowIso,
+  };
+
+  if (!Array.isArray(batch.items)) batch.items = [];
+  batch.items.push(item);
+
+  const totals = computeBatchCombinedTotal(batch);
+  const oldTotal = batch.totalLandedCost;
+  batch.totalLandedCost = totals.totalLandedCost;
+  batch.updatedAt = nowIso;
+
+  adjustProductSizesStock(product, qty, input.size);
+  store.stockMovements!.unshift({
+    id: `MOV-${Date.now()}-${Math.floor(Math.random() * 10000)}`,
+    productId: product.id,
+    productCode: item.productCode,
+    productName: product.name,
+    batchId: batch.id,
+    supplierId: batch.supplierId,
+    type: 'stock_in',
+    quantityDelta: qty,
+    size: input.size,
+    unitCost: landedCostPerUnit,
+    reason: `Added to Purchase Batch ${batch.id} (+${qty} pcs)`,
+    createdBy: actor,
+    createdAt: nowIso,
+  });
+
+  const edit: BatchCostEdit = {
+    id: `EDIT-${Date.now()}-${Math.floor(Math.random() * 10000)}`,
+    batchId: batch.id,
+    field: 'items',
+    oldValue: `₹${oldTotal}`,
+    newValue: `₹${batch.totalLandedCost} (+${item.productCode} × ${qty})`,
+    editedAt: nowIso,
+    editedBy: actor,
+    note: `Added product ${item.productName}`,
+  };
+  if (!Array.isArray(batch.costEditHistory)) batch.costEditHistory = [];
+  batch.costEditHistory.unshift(edit);
+  store.batchCostEdits!.unshift(edit);
+
+  return { batch, item };
+}
+
+/** Soft-cancels a purchase batch while preserving its complete financial record and audit trail. */
+export function cancelPurchaseBatch(
+  store: InventoryStoreLike,
+  batchId: string,
+  reason: string,
+  actor = 'admin'
+): PurchaseBatch {
+  ensureInventoryCollections(store);
+  const batch = store.purchaseBatches!.find((b) => b.id === batchId);
+  if (!batch) throw new Error('Purchase batch not found');
+  if (batch.status === 'cancelled') throw new Error('This batch is already cancelled');
+
+  const nowIso = new Date().toISOString();
+  const cleanReason = String(reason || 'Cancelled by admin').trim();
+
+  if (batch.remainingQuantity > 0) {
+    const product = store.products.find((p) => p.id === batch.productId);
+    if (product) {
+      adjustProductSizesStock(product, -batch.remainingQuantity);
+      store.stockMovements!.unshift({
+        id: `MOV-${Date.now()}-${Math.floor(Math.random() * 10000)}`,
+        productId: product.id,
+        productCode: batch.productCode,
+        productName: product.name,
+        batchId: batch.id,
+        supplierId: batch.supplierId,
+        type: 'purchase_return',
+        quantityDelta: -batch.remainingQuantity,
+        unitCost: batch.landedCostPerUnit,
+        reason: `Batch ${batch.id} cancelled: ${cleanReason}`,
+        createdBy: actor,
+        createdAt: nowIso,
+      });
+    }
+    batch.remainingQuantity = 0;
+  }
+
+  for (const item of batch.items || []) {
+    if (item.remainingQuantity > 0) {
+      const prod = store.products.find((p) => p.id === item.productId);
+      if (prod) {
+        adjustProductSizesStock(prod, -item.remainingQuantity, item.size);
+        store.stockMovements!.unshift({
+          id: `MOV-${Date.now()}-${Math.floor(Math.random() * 10000)}`,
+          productId: prod.id,
+          productCode: item.productCode,
+          productName: prod.name,
+          batchId: batch.id,
+          supplierId: batch.supplierId,
+          type: 'purchase_return',
+          quantityDelta: -item.remainingQuantity,
+          unitCost: item.landedCostPerUnit,
+          reason: `Batch ${batch.id} line cancelled: ${cleanReason}`,
+          createdBy: actor,
+          createdAt: nowIso,
+        });
+      }
+      item.remainingQuantity = 0;
+    }
+  }
+
+  batch.status = 'cancelled';
+  batch.cancelledAt = nowIso;
+  batch.cancelledReason = cleanReason;
+  batch.updatedAt = nowIso;
+
+  const edit: BatchCostEdit = {
+    id: `EDIT-${Date.now()}-${Math.floor(Math.random() * 10000)}`,
+    batchId: batch.id,
+    field: 'status',
+    oldValue: 'active',
+    newValue: 'cancelled',
+    editedAt: nowIso,
+    editedBy: actor,
+    note: cleanReason,
+  };
+  if (!Array.isArray(batch.costEditHistory)) batch.costEditHistory = [];
+  batch.costEditHistory.unshift(edit);
+  store.batchCostEdits!.unshift(edit);
+
+  return batch;
 }
 
 export interface RecordMovementInput {
@@ -1249,6 +1750,7 @@ export function buildReportsBundle(
   const finderRecords = buildProductFinderResults(store, {});
 
   const batches = store.purchaseBatches!.filter((b) => {
+    if (b.status === 'cancelled') return false;
     if (dateFrom && b.purchaseDate < dateFrom) return false;
     if (dateTo && b.purchaseDate > dateTo) return false;
     return true;
