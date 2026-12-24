@@ -3,6 +3,7 @@ import { AlertTriangle, ArrowLeft, ArrowRight, CheckCircle2, ImagePlus, Loader2,
 import { Product, ProductVariantColor, ProductVariantSize, Supplier } from '../types';
 import { BarcodeModal } from './admin/BarcodeModal';
 import { CATEGORIES as CENTRAL_CATEGORIES, getDefaultGenderForCategory, normalizeProductCategories } from '../data/categories';
+import type { HsnSuggestionResult } from '../data/hsnGst';
 
 interface Props {
   product: Product | null; // null = new product
@@ -61,6 +62,25 @@ export default function ProductEditor({ product, token, suppliers = [], onCancel
   const [gstRatePercent, setGstRatePercent] = useState(
     product?.gstRatePercent !== undefined && product?.gstRatePercent !== null ? String(product.gstRatePercent) : ''
   );
+  // Independent HSN Code state (NEVER modifies gstRatePercent or saves unconfirmed suggestions)
+  const [hsnCode, setHsnCode] = useState(product?.hsnCode || '');
+  const [hsnMeta, setHsnMeta] = useState<{
+    hsnDescription?: string;
+    hsnSource?: string;
+    hsnVerifiedAt?: string;
+    hsnAutoFilled?: boolean;
+  }>({
+    hsnDescription: product?.hsnDescription,
+    hsnSource: product?.hsnSource,
+    hsnVerifiedAt: product?.hsnVerifiedAt,
+    hsnAutoFilled: product?.hsnAutoFilled,
+  });
+  const [hsnDirty, setHsnDirty] = useState(false);
+  const [hsnLoading, setHsnLoading] = useState(false);
+  const [hsnError, setHsnError] = useState('');
+  const [hsnSuggestion, setHsnSuggestion] = useState<HsnSuggestionResult | null>(null);
+  const [hsnNotice, setHsnNotice] = useState('');
+  const hsnInputRef = useRef<HTMLInputElement>(null);
   const [skuStatus, setSkuStatus] = useState<'idle' | 'available' | 'taken'>('idle');
   const [skuConflictName, setSkuConflictName] = useState('');
   const [showBarcodeModal, setShowBarcodeModal] = useState(false);
@@ -213,12 +233,15 @@ export default function ProductEditor({ product, token, suppliers = [], onCancel
 
     const finalSku = sku.trim().toUpperCase();
     const finalBarcode = barcode.trim().toUpperCase() || finalSku;
+    const cleanHsn = hsnCode.trim();
+    if (cleanHsn && !/^\d{4,8}$/.test(cleanHsn)) {
+      return setError('HSN Code must be 4 to 8 digits (or leave blank).');
+    }
 
-    const payload = {
+    const payload: Record<string, any> = {
       name: name.trim(),
       sku: finalSku,
       barcode: finalBarcode,
-      // Existing hsnCode & metadata are intentionally omitted so server preserves stored DB values untouched.
       gstRatePercent:
         gstRatePercent.trim() !== '' && Number.isFinite(Number(gstRatePercent))
           ? Math.max(0, Math.min(40, Math.round(Number(gstRatePercent) * 100) / 100))
@@ -245,6 +268,16 @@ export default function ProductEditor({ product, token, suppliers = [], onCancel
       isBestSeller,
       isFeatured,
     };
+
+    // Only send HSN fields when the admin explicitly entered, edited, or confirmed a suggestion.
+    // Leaving HSN untouched on edit preserves stored DB values verbatim.
+    if (hsnDirty || (!isEdit && cleanHsn)) {
+      payload.hsnCode = cleanHsn || '';
+      payload.hsnDescription = cleanHsn ? hsnMeta.hsnDescription || '' : '';
+      payload.hsnSource = cleanHsn ? hsnMeta.hsnSource || 'Manual Admin Entry' : '';
+      payload.hsnVerifiedAt = cleanHsn ? hsnMeta.hsnVerifiedAt || new Date().toISOString().slice(0, 10) : '';
+      payload.hsnAutoFilled = false;
+    }
 
     setSaving(true);
     try {
@@ -284,6 +317,75 @@ export default function ProductEditor({ product, token, suppliers = [], onCancel
     } finally {
       setSaving(false);
     }
+  };
+
+  const handleSuggestHsn = async () => {
+    if (!token) {
+      setHsnError('Your admin session expired. Please log in again.');
+      return;
+    }
+    if (!name.trim() && !description.trim() && !category) {
+      setHsnError('Enter a product name, category, or description first.');
+      return;
+    }
+    setHsnError('');
+    setHsnNotice('');
+    setHsnLoading(true);
+    try {
+      const res = await fetch('/api/admin/hsn/suggest', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${token}`,
+        },
+        body: JSON.stringify({
+          name: name.trim(),
+          category,
+          categories,
+          gender,
+          fabricComposition: fabric.trim(),
+          material: material.trim(),
+          shortSummary: shortSummary.trim(),
+          description: description.trim(),
+        }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        throw new Error(data.error || `Failed to suggest HSN code (${res.status})`);
+      }
+      setHsnSuggestion(data as HsnSuggestionResult);
+    } catch (e: any) {
+      setHsnError(e?.message || 'Could not fetch HSN suggestion.');
+    } finally {
+      setHsnLoading(false);
+    }
+  };
+
+  const handleAcceptHsnSuggestion = () => {
+    if (!hsnSuggestion?.hsnCode) return;
+    // IMPORTANT: Updates ONLY HSN fields in editor state — NEVER touches gstRatePercent or auto-saves.
+    setHsnCode(hsnSuggestion.hsnCode);
+    setHsnMeta({
+      hsnDescription: hsnSuggestion.hsnDescription,
+      hsnSource: `${hsnSuggestion.source} (Admin Confirmed)`,
+      hsnVerifiedAt: hsnSuggestion.verifiedAt,
+      hsnAutoFilled: false,
+    });
+    setHsnDirty(true);
+    setHsnError('');
+    setHsnNotice(`HSN ${hsnSuggestion.hsnCode} placed in the field (not saved yet). Click "Save changes" to store. GST Rate % was not changed.`);
+    setHsnSuggestion(null);
+  };
+
+  const handleRejectHsnSuggestion = () => {
+    setHsnSuggestion(null);
+    setHsnNotice('Suggestion dismissed. Existing HSN Code and GST Rate % remain unchanged.');
+  };
+
+  const handleManualHsnEditFocus = () => {
+    setHsnSuggestion(null);
+    hsnInputRef.current?.focus();
+    hsnInputRef.current?.select();
   };
 
   const totalStock = sizes.reduce((a, s) => a + (Number(s.stock) || 0), 0);
@@ -531,6 +633,175 @@ export default function ProductEditor({ product, token, suppliers = [], onCancel
                 />
               </div>
             </div>
+          </div>
+
+          {/* Independent HSN Code Field + Read-Only Suggestion Assistant */}
+          <div className="rounded-xl border border-[#E8E2D6] bg-[#FAF8F5] p-4 space-y-3">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <label htmlFor="product-hsn-input" className="font-semibold text-[#181818] block">
+                  HSN Code <span className="text-[11px] font-normal text-[#736E66]">(Optional · Independent of GST Rate %)</span>
+                </label>
+                <p className="text-[11px] text-[#736E66] mt-0.5">
+                  HSN Code and GST Rate % are completely separate. Suggesting an HSN never changes your GST calculation.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={handleSuggestHsn}
+                disabled={hsnLoading}
+                className="px-3.5 py-2 rounded-lg bg-[#181818] text-white text-xs font-semibold hover:bg-[#2F2E2C] disabled:opacity-50 inline-flex items-center gap-1.5 cursor-pointer shrink-0"
+              >
+                {hsnLoading ? (
+                  <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                ) : (
+                  <Sparkles className="w-3.5 h-3.5 text-[#D5B778]" />
+                )}
+                <span>{hsnLoading ? 'Checking...' : 'Suggest HSN Code'}</span>
+              </button>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 items-start">
+              <div>
+                <input
+                  id="product-hsn-input"
+                  ref={hsnInputRef}
+                  type="text"
+                  inputMode="numeric"
+                  maxLength={8}
+                  value={hsnCode}
+                  onChange={(e) => {
+                    const digitsOnly = e.target.value.replace(/\D/g, '').slice(0, 8);
+                    setHsnCode(digitsOnly);
+                    setHsnMeta({
+                      hsnDescription: digitsOnly ? (digitsOnly === product?.hsnCode ? product?.hsnDescription : undefined) : undefined,
+                      hsnSource: digitsOnly ? 'Manual Admin Entry' : undefined,
+                      hsnVerifiedAt: digitsOnly ? new Date().toISOString().slice(0, 10) : undefined,
+                      hsnAutoFilled: false,
+                    });
+                    setHsnDirty(true);
+                    setHsnError('');
+                    setHsnNotice('');
+                  }}
+                  placeholder="Enter 4–8 digit HSN code (e.g. 6204)"
+                  className={`${input} bg-white font-mono tracking-wider`}
+                />
+                {hsnCode && !/^\d{4,8}$/.test(hsnCode) && (
+                  <p className="text-[11px] text-rose-700 mt-1 font-medium">
+                    HSN Code must be between 4 and 8 digits.
+                  </p>
+                )}
+              </div>
+
+              <div className="text-[11px] text-[#666056] space-y-0.5 pt-1">
+                {hsnMeta.hsnDescription && (
+                  <p className="text-[#181818] font-medium leading-snug">{hsnMeta.hsnDescription}</p>
+                )}
+                {hsnMeta.hsnSource && (
+                  <p className="text-[10.5px] text-[#736E66]">
+                    Source: {hsnMeta.hsnSource}
+                    {hsnMeta.hsnVerifiedAt ? ` · ${hsnMeta.hsnVerifiedAt}` : ''}
+                  </p>
+                )}
+                {!hsnCode && !hsnMeta.hsnDescription && (
+                  <p className="text-[#736E66]">No HSN code saved for this product yet.</p>
+                )}
+              </div>
+            </div>
+
+            {hsnError && (
+              <div className="px-3 py-2 rounded-lg bg-rose-50 border border-rose-200 text-rose-800 text-[11px] font-medium flex items-center gap-2">
+                <AlertTriangle className="w-3.5 h-3.5 shrink-0" />
+                <span>{hsnError}</span>
+              </div>
+            )}
+
+            {hsnNotice && (
+              <div className="px-3 py-2 rounded-lg bg-emerald-50 border border-emerald-200 text-emerald-900 text-[11px] font-medium flex items-center gap-2">
+                <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
+                <span>{hsnNotice}</span>
+              </div>
+            )}
+
+            {hsnSuggestion && (
+              <div
+                className={`rounded-lg border p-3.5 space-y-2.5 ${
+                  hsnSuggestion.requiresManualVerification
+                    ? 'bg-amber-50 border-amber-300 text-amber-950'
+                    : 'bg-white border-[#C6AB6E] text-[#181818]'
+                }`}
+              >
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex flex-wrap items-center gap-2">
+                    {hsnSuggestion.hsnCode ? (
+                      <span className="font-mono text-sm font-bold px-2.5 py-0.5 rounded bg-[#181818] text-white tracking-wider">
+                        {hsnSuggestion.hsnCode}
+                      </span>
+                    ) : (
+                      <span className="text-xs font-bold px-2 py-0.5 rounded bg-amber-200 text-amber-950">
+                        No exact match
+                      </span>
+                    )}
+                    <span
+                      className={`text-[10px] font-bold uppercase tracking-wider px-2 py-0.5 rounded ${
+                        hsnSuggestion.confidence === 'high'
+                          ? 'bg-emerald-100 text-emerald-800'
+                          : hsnSuggestion.confidence === 'medium'
+                          ? 'bg-amber-100 text-amber-900'
+                          : 'bg-rose-100 text-rose-800'
+                      }`}
+                    >
+                      Confidence: {hsnSuggestion.confidence}
+                    </span>
+                    {hsnSuggestion.requiresManualVerification && (
+                      <span className="inline-flex items-center gap-1 text-[10.5px] font-bold text-amber-900">
+                        <AlertTriangle className="w-3.5 h-3.5" />
+                        Manual Verification Required
+                      </span>
+                    )}
+                  </div>
+                </div>
+
+                {hsnSuggestion.hsnDescription && (
+                  <p className="text-xs font-medium leading-snug">{hsnSuggestion.hsnDescription}</p>
+                )}
+                <p className="text-[11px] opacity-90">{hsnSuggestion.message}</p>
+                {hsnSuggestion.missingFields?.length > 0 && (
+                  <p className="text-[10.5px] font-medium">
+                    Missing details: {hsnSuggestion.missingFields.join(', ')}
+                  </p>
+                )}
+                <p className="text-[10px] opacity-75">
+                  Source: {hsnSuggestion.source} · Verified {hsnSuggestion.verifiedAt} · Does not alter GST Rate %
+                </p>
+
+                <div className="flex flex-wrap items-center gap-2 pt-1">
+                  {hsnSuggestion.hsnCode && (
+                    <button
+                      type="button"
+                      onClick={handleAcceptHsnSuggestion}
+                      className="px-3 py-1.5 rounded-lg bg-[#181818] text-white text-[11px] font-semibold hover:bg-[#2F2E2C] cursor-pointer"
+                    >
+                      Accept Suggestion
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    onClick={handleManualHsnEditFocus}
+                    className="px-3 py-1.5 rounded-lg bg-white border border-[#D5CBB9] text-[#181818] text-[11px] font-semibold hover:bg-[#F3EFE8] cursor-pointer"
+                  >
+                    Manual Edit
+                  </button>
+                  <button
+                    type="button"
+                    onClick={handleRejectHsnSuggestion}
+                    className="px-3 py-1.5 rounded-lg bg-white border border-rose-200 text-rose-700 text-[11px] font-semibold hover:bg-rose-50 cursor-pointer"
+                  >
+                    Reject
+                  </button>
+                </div>
+              </div>
+            )}
           </div>
           <div className="flex flex-wrap gap-4 pt-1">
             {[

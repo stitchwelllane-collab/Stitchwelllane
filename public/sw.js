@@ -2,7 +2,7 @@
 // - Pages: network first, falls back to cached app shell when offline
 // - Built assets / images / fonts: cache first
 // - /api and payment (Razorpay) requests: never cached
-const VERSION = 'stitchwell-v20';
+const VERSION = 'stitchwell-v21';
 const SHELL = ['/', '/index.html', '/manifest.webmanifest', '/icons/icon-192.png', '/icons/icon-512.png', '/logo.jpg'];
 
 self.addEventListener('install', (event) => {

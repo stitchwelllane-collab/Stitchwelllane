@@ -15,6 +15,7 @@ import { generateInvoicePdfBuffer } from './src/server/invoicePdf.ts';
 import { generateCourierLabelPdfBuffer, mergePdfBuffers, MissingAwbError, tileLabelsOnA4Pdf } from './src/server/labelPdf.ts';
 import { numberToIndianRupeesWords } from './src/server/pdfAssets.ts';
 import { calculateOrderSummary, gstIncluded, gstLabel, gstRateForPrice, GST_HIGH_RATE } from './src/data/tax.ts';
+import { suggestHsnCode } from './src/data/hsnGst.ts';
 import {
   LEGACY_DEFAULT_START_DATE,
   LEGACY_DEFAULT_EXPIRY_DATE,
@@ -1459,6 +1460,9 @@ export async function createApp(): Promise<express.Express> {
     const priceNum = Number(price);
     const origPriceNum = Number(req.body.originalPrice) || priceNum;
     const hsnClean = req.body.hsnCode !== undefined ? String(req.body.hsnCode).trim() : '';
+    if (hsnClean && !/^\d{4,8}$/.test(hsnClean)) {
+      return res.status(400).json({ error: 'HSN Code must be 4 to 8 digits (or leave blank).' });
+    }
     const gstRateRaw = req.body.gstRatePercent;
     const gstRateVal =
       gstRateRaw !== undefined && gstRateRaw !== null && gstRateRaw !== '' && Number.isFinite(Number(gstRateRaw))
@@ -1497,6 +1501,23 @@ export async function createApp(): Promise<express.Express> {
     store.products.unshift(newProduct);
     saveStore(store);
     res.status(201).json(newProduct);
+  });
+
+  // Admin-protected: Read-only HSN Code suggestion (NEVER modifies DB or GST rate)
+  app.post('/api/admin/hsn/suggest', requireAdmin, (req, res) => {
+    const body = req.body || {};
+    const suggestion = suggestHsnCode({
+      name: body.name,
+      category: body.category,
+      categories: Array.isArray(body.categories) ? body.categories : undefined,
+      gender: body.gender,
+      fabricComposition: body.fabricComposition,
+      material: body.material,
+      shortSummary: body.shortSummary,
+      description: body.description,
+    });
+    res.setHeader('Cache-Control', 'private, no-store, no-cache, must-revalidate');
+    res.json(suggestion);
   });
 
   // Admin-protected: Update Product
@@ -1542,6 +1563,12 @@ export async function createApp(): Promise<express.Express> {
         : existing.gstRatePercent;
 
     const nextPrimaryCat = (req.body.category !== undefined ? req.body.category : existing.category) as Product['category'];
+    if (req.body.hsnCode !== undefined) {
+      const incomingHsn = String(req.body.hsnCode).trim();
+      if (incomingHsn && !/^\d{4,8}$/.test(incomingHsn)) {
+        return res.status(400).json({ error: 'HSN Code must be 4 to 8 digits (or leave blank).' });
+      }
+    }
     const nextCategories = normalizeProductCategories(
       nextPrimaryCat,
       req.body.categories !== undefined ? req.body.categories : existing.categories

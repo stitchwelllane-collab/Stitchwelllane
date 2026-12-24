@@ -418,3 +418,74 @@ export function classifyHsnAndGst(
     message: `Verified HSN ${entry.hsnCode} (${entry.construction === 'knitted' ? 'Knitted Ch. 61' : 'Woven Ch. 62'}).`,
   };
 }
+
+export interface HsnSuggestionResult {
+  status: 'suggested' | 'manual_verification_required';
+  hsnCode?: string;
+  hsnDescription?: string;
+  chapter?: string;
+  construction: 'woven' | 'knitted' | 'fabric_unstitched' | 'unknown';
+  confidence: 'high' | 'medium' | 'low' | 'none';
+  requiresManualVerification: boolean;
+  source: string;
+  verifiedAt: string;
+  missingFields: string[];
+  message: string;
+}
+
+/**
+ * Pure HSN-ONLY suggestion helper built on CBIC Tariff Chapters 50, 52, 54, 61, 62.
+ * IMPORTANT: Intentionally NEVER returns or modifies GST rate, GST slabs, or pricing.
+ * When fabric/construction details are missing or ambiguous, clearly flags manual verification
+ * instead of guessing or silently applying an HSN code.
+ */
+export function suggestHsnCode(input: Omit<HsnClassifyInput, 'price'>): HsnSuggestionResult {
+  // Use a neutral internal value strictly to evaluate HSN tariff lookup without touching GST pricing
+  const base = classifyHsnAndGst({ ...input, price: 1000 });
+  const fabricCombined = `${String(input.fabricComposition || '').trim()} ${String(input.material || '').trim()}`.trim();
+  const textAll = `${String(input.name || '')} ${String(input.shortSummary || '')} ${String(input.description || '')} ${fabricCombined}`.trim();
+  const hasExplicitFabric =
+    Boolean(fabricCombined) ||
+    WOVEN_REGEX.test(textAll) ||
+    KNIT_REGEX.test(textAll);
+
+  const entry = base.hsnCode ? HSN_TARIFF_DB[base.hsnCode] : undefined;
+
+  if (base.status === 'needs_details') {
+    const hasCandidate = Boolean(entry?.hsnCode);
+    return {
+      status: 'manual_verification_required',
+      hsnCode: hasCandidate ? entry!.hsnCode : undefined,
+      hsnDescription: hasCandidate ? entry!.description : undefined,
+      chapter: hasCandidate ? entry!.chapter : undefined,
+      construction: base.construction,
+      confidence: hasCandidate ? 'low' : 'none',
+      requiresManualVerification: true,
+      source: base.source,
+      verifiedAt: base.verifiedAt,
+      missingFields: base.missingFields,
+      message: hasCandidate
+        ? `Manual Verification Required: ${base.message}`
+        : `Manual Verification Required: ${base.message}`,
+    };
+  }
+
+  const confidence: 'high' | 'medium' = hasExplicitFabric ? 'high' : 'medium';
+  const requiresManualVerification = confidence !== 'high';
+
+  return {
+    status: requiresManualVerification ? 'manual_verification_required' : 'suggested',
+    hsnCode: entry?.hsnCode || base.hsnCode,
+    hsnDescription: entry?.description || base.hsnDescription,
+    chapter: entry?.chapter,
+    construction: base.construction,
+    confidence,
+    requiresManualVerification,
+    source: base.source,
+    verifiedAt: base.verifiedAt,
+    missingFields: hasExplicitFabric ? [] : ['Fabric Composition / Construction (woven vs knitted)'],
+    message: requiresManualVerification
+      ? `Suggested HSN ${entry?.hsnCode || base.hsnCode} (${entry?.description || ''}). Manual Verification Required — add fabric composition to confirm knitted (Ch. 61) vs woven (Ch. 62).`
+      : `Suggested HSN ${entry?.hsnCode || base.hsnCode} from ${base.construction === 'fabric_unstitched' ? 'Unstitched Textile' : base.construction === 'knitted' ? 'Knitted Ch. 61' : 'Woven Ch. 62'} tariff entry. Review and accept to apply.`,
+  };
+}
