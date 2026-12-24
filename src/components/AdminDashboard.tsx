@@ -81,6 +81,8 @@ import { BarcodeModal } from './admin/BarcodeModal';
 import { RecategoriseTab } from './admin/RecategoriseTab';
 import { BusinessDetailsCard } from './admin/BusinessDetailsCard';
 import { OrderDetailModal } from './admin/OrderDetailModal';
+import { SaleAdManagerTab } from './admin/SaleAdManagerTab';
+import { Megaphone } from 'lucide-react';
 
 export type AdminTab =
   | 'overview'
@@ -95,6 +97,7 @@ export type AdminTab =
   | 'payments'
   | 'customers'
   | 'coupons'
+  | 'sale_ads'
   | 'inquiries'
   | 'reports'
   | 'analytics'
@@ -130,7 +133,7 @@ interface DashboardStats {
 }
 
 export const AdminDashboard: React.FC = () => {
-  const { products, refreshProducts, coupons, refreshCoupons, navigate } = useShop();
+  const { products, refreshProducts, coupons, refreshCoupons, saleAds, refreshSaleAds, navigate } = useShop();
 
   // Admin Auth State
   const [adminToken, setAdminToken] = useState<string>(() => {
@@ -1395,6 +1398,7 @@ export const AdminDashboard: React.FC = () => {
                 { id: 'payments', label: 'Razorpay Settings', icon: CreditCard },
                 { id: 'customers', label: 'Customer Directory', icon: Users, badge: customers.length },
                 { id: 'coupons', label: 'Coupons & Promos', icon: Tag, badge: coupons.length },
+                { id: 'sale_ads', label: 'Sale Advertisement Manager', icon: Megaphone, badge: saleAds.length },
                 { id: 'inquiries', label: 'Customer Inquiries', icon: MessageSquare, badge: stats?.pendingInquiries, badgeColor: 'bg-rose-100 text-rose-800' },
                 { id: 'reports', label: 'Purchase & Profit Reports', icon: FileText },
                 { id: 'analytics', label: 'Sales Analytics', icon: TrendingUp },
@@ -1492,6 +1496,7 @@ export const AdminDashboard: React.FC = () => {
                     { id: 'payments', label: 'Razorpay Settings', icon: CreditCard },
                     { id: 'customers', label: 'Customer Directory', icon: Users },
                     { id: 'coupons', label: 'Coupons & Promos', icon: Tag },
+                    { id: 'sale_ads', label: 'Sale Advertisement Manager', icon: Megaphone },
                     { id: 'inquiries', label: 'Customer Inquiries', icon: MessageSquare },
                     { id: 'reports', label: 'Purchase & Profit Reports', icon: FileText },
                     { id: 'analytics', label: 'Sales Analytics', icon: TrendingUp },
@@ -3799,6 +3804,18 @@ export const AdminDashboard: React.FC = () => {
                 </div>
               )}
             </div>
+          )}
+
+          {/* ========================================================================= */}
+          {/* TAB: SALE ADVERTISEMENT MANAGER (DB-BACKED)                               */}
+          {/* ========================================================================= */}
+          {adminTab === 'sale_ads' && adminToken && (
+            <SaleAdManagerTab
+              adminToken={adminToken}
+              products={products}
+              onRefreshStorefront={refreshSaleAds}
+              onToast={showToast}
+            />
           )}
 
           {/* ========================================================================= */}

@@ -28,10 +28,11 @@ export const COLLECTIONS: Record<string, { key: string; order: 'index' | ((item:
   stockMovements: { key: 'id', order: (m) => -(Date.parse(m?.createdAt || '') || 0) },
   batchCostEdits: { key: 'id', order: (e) => -(Date.parse(e?.editedAt || '') || 0) },
   orderTaxRetention: { key: 'orderId', order: (r) => -(Date.parse(r?.permanentlyDeletedAt || r?.orderDate || '') || 0) },
+  saleAds: { key: 'id', order: 'index' },
 };
 
 /** Single values stored as one row each under collection "meta". */
-export const META_KEYS = ['razorpayConfig', 'newsletterSubscribers', 'processedWebhookEvents', 'siteSettings', 'businessSettings', 'profitSettings', 'recategoriseLog'];
+export const META_KEYS = ['razorpayConfig', 'newsletterSubscribers', 'processedWebhookEvents', 'siteSettings', 'businessSettings', 'profitSettings', 'recategoriseLog', 'saleAdsSeeded'];
 
 const DB_URL = (process.env.DATABASE_URL || process.env.POSTGRES_URL || '').trim();
 

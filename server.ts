@@ -10,7 +10,8 @@ import { INITIAL_PRODUCTS, INITIAL_COUPONS } from './src/data/initialProducts.ts
 import { BRAND_CONFIG } from './src/data/brandConfig.ts';
 import { isValidCategoryKey, normalizeProductCategories, productMatchesCategory, productMatchesSearchQuery } from './src/data/categories.ts';
 import { buildRecategorisePreview } from './src/data/recategorise.ts';
-import { Product, Order, Coupon, ContactMessage, Invoice, InvoiceItem, RazorpayPublicConfig, PaymentRecord, PaymentRefund, Supplier, PurchaseBatch, StockMovement, BatchCostEdit, ProfitSettings, OrderTaxRetentionRecord, RecategoriseLogEntry, BusinessSettings, BusinessAddressParts, SellerDetails } from './src/types.ts';
+import { Product, Order, Coupon, SaleAdvertisement, ContactMessage, Invoice, InvoiceItem, RazorpayPublicConfig, PaymentRecord, PaymentRefund, Supplier, PurchaseBatch, StockMovement, BatchCostEdit, ProfitSettings, OrderTaxRetentionRecord, RecategoriseLogEntry, BusinessSettings, BusinessAddressParts, SellerDetails } from './src/types.ts';
+import { getSaleAdStatus, validateSaleAdPayload, withSaleAdStatus } from './src/utils/saleAdUtils.ts';
 import { generateInvoicePdfBuffer } from './src/server/invoicePdf.ts';
 import { generateCourierLabelPdfBuffer, mergePdfBuffers, MissingAwbError, tileLabelsOnA4Pdf } from './src/server/labelPdf.ts';
 import { numberToIndianRupeesWords } from './src/server/pdfAssets.ts';
@@ -200,6 +201,8 @@ interface AppStore {
   paymentSessions?: PaymentSession[];
   recategoriseLog?: RecategoriseLogEntry[];
   businessSettings?: BusinessSettings;
+  saleAds?: SaleAdvertisement[];
+  saleAdsSeeded?: boolean;
 }
 
 const DEFAULT_REGISTERED_ADDRESS: BusinessAddressParts = {
@@ -712,6 +715,8 @@ function buildSeedStore(base: AppStore): AppStore {
     processedWebhookEvents: [],
     paymentSessions: [],
     recategoriseLog: [],
+    saleAds: buildInitialSaleAds(),
+    saleAdsSeeded: true,
     razorpayConfig: {
       enabled: true,
       mode: (process.env.RAZORPAY_MODE === 'live' ? 'live' : 'test') as 'test' | 'live',
@@ -723,18 +728,79 @@ function buildSeedStore(base: AppStore): AppStore {
   };
 }
 
+function buildInitialSaleAds(): SaleAdvertisement[] {
+  const nowIso = new Date().toISOString();
+  return [
+    {
+      id: 'ad-default-announcement',
+      title: 'GRAND FESTIVE SALE  |  SPECIAL OFFERS ON PREMIUM FASHION',
+      subtitle: 'Festive Edition',
+      description: 'Seasonal sale offers live across handcrafted Indian ethnic wear.',
+      buttonText: 'SHOP NOW',
+      buttonUrl: '/shop?occasion=festive',
+      discountPercentage: 50,
+      startDate: '2026-01-01T00:00:00+05:30',
+      expiryDate: '2030-12-31T23:59:59+05:30',
+      position: 'announcement_bar',
+      priority: 100,
+      active: true,
+      createdAt: nowIso,
+      updatedAt: nowIso,
+    },
+    {
+      id: 'ad-default-hero-sale',
+      title: 'THE GRAND SALE',
+      subtitle: 'STITCHWELL LANE CLOTHING SL',
+      description: 'Discover timeless elegance with our premium collection for men and women.',
+      buttonText: 'SHOP SALE COLLECTION',
+      buttonUrl: '/shop?occasion=festive',
+      discountPercentage: 50,
+      startDate: '2026-01-01T00:00:00+05:30',
+      expiryDate: '2030-12-31T23:59:59+05:30',
+      position: 'hero_sale_banner',
+      priority: 100,
+      active: true,
+      createdAt: nowIso,
+      updatedAt: nowIso,
+    },
+    {
+      id: 'ad-default-exclusive-picks',
+      title: 'EXCLUSIVE SALE PICKS',
+      subtitle: 'Curated Markdowns · Live Catalogue',
+      description: 'Real-time best-value selections from our available sale collection.',
+      buttonText: 'View All Sale Picks',
+      buttonUrl: '/shop?occasion=festive',
+      discountPercentage: null,
+      startDate: '2026-01-01T00:00:00+05:30',
+      expiryDate: '2030-12-31T23:59:59+05:30',
+      position: 'exclusive_sale_picks',
+      priority: 100,
+      active: true,
+      createdAt: nowIso,
+      updatedAt: nowIso,
+    },
+  ];
+}
+
 async function refreshStoreFromDb(): Promise<void> {
   const loaded = (await loadFromDb()) as AppStore | null;
   if (!loaded || !Array.isArray(loaded.products)) {
-    // First start with an empty database: copy the catalogue (products + coupons) in, no demo orders.
+    // First start with an empty database: copy the catalogue (products + coupons + initial sale ads) in, no demo orders.
     const seed = buildSeedStore(store);
     store = seed;
     dbReady = true;
     await saveToDb(seed as any);
     return;
   }
-  const lists: (keyof AppStore)[] = ['products', 'orders', 'coupons', 'contacts', 'payments', 'paymentSessions', 'newsletterSubscribers', 'processedWebhookEvents', 'suppliers', 'purchaseBatches', 'stockMovements', 'batchCostEdits', 'orderTaxRetention', 'recategoriseLog'];
+  const lists: (keyof AppStore)[] = ['products', 'orders', 'coupons', 'contacts', 'payments', 'paymentSessions', 'newsletterSubscribers', 'processedWebhookEvents', 'suppliers', 'purchaseBatches', 'stockMovements', 'batchCostEdits', 'orderTaxRetention', 'recategoriseLog', 'saleAds'];
   for (const k of lists) if (!Array.isArray((loaded as any)[k])) (loaded as any)[k] = [];
+  // One-time migration seed: populate initial live DB sale ads ONLY if never seeded before.
+  // Once seeded, deleting or deactivating ads persists permanently and never re-seeds.
+  if (!loaded.saleAdsSeeded && (!loaded.saleAds || loaded.saleAds.length === 0)) {
+    loaded.saleAds = buildInitialSaleAds();
+    loaded.saleAdsSeeded = true;
+    await saveToDb(loaded as any);
+  }
   if (!loaded.razorpayConfig) {
     loaded.razorpayConfig = buildSeedStore(loaded).razorpayConfig;
   }
@@ -1805,6 +1871,111 @@ export async function createApp(): Promise<express.Express> {
 
     saveStore(store);
     res.status(201).json(newReview);
+  });
+
+  // =========================================================================
+  // 2.5 DYNAMIC SALE ADVERTISEMENT MANAGEMENT SYSTEM (DB-BACKED + IST SCHEDULED)
+  // =========================================================================
+  app.get('/api/sale-ads', (_req, res) => {
+    const nowMs = Date.now();
+    const list = Array.isArray(store.saleAds) ? store.saleAds : [];
+    const activeOnly = list
+      .filter((ad) => ad && getSaleAdStatus(ad, nowMs) === 'Active')
+      .map((ad) => withSaleAdStatus(ad, nowMs))
+      .sort((a, b) => {
+        const pDiff = (Number(b.priority) || 0) - (Number(a.priority) || 0);
+        if (pDiff !== 0) return pDiff;
+        return (Date.parse(b.updatedAt || b.createdAt || '') || 0) - (Date.parse(a.updatedAt || a.createdAt || '') || 0);
+      });
+    res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate');
+    res.json(activeOnly);
+  });
+
+  app.get('/api/admin/sale-ads', requireAdmin, (_req, res) => {
+    const nowMs = Date.now();
+    const list = Array.isArray(store.saleAds) ? store.saleAds : [];
+    const withStatus = list
+      .map((ad) => withSaleAdStatus(ad, nowMs))
+      .sort((a, b) => {
+        if (a.position !== b.position) return a.position.localeCompare(b.position);
+        return (Number(b.priority) || 0) - (Number(a.priority) || 0);
+      });
+    res.setHeader('Cache-Control', 'private, no-store, no-cache, must-revalidate');
+    res.json(withStatus);
+  });
+
+  app.post('/api/admin/sale-ads', requireAdmin, (req, res) => {
+    const check = validateSaleAdPayload(req.body);
+    if (!check.valid || !check.normalized) {
+      return res.status(400).json({ error: check.error || 'Invalid advertisement data.' });
+    }
+    if (!Array.isArray(store.saleAds)) store.saleAds = [];
+    const nowIso = new Date().toISOString();
+    const newAd: SaleAdvertisement = {
+      id: `ad-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+      ...check.normalized,
+      createdAt: nowIso,
+      updatedAt: nowIso,
+    };
+    store.saleAds.unshift(newAd);
+    store.saleAdsSeeded = true;
+    saveStore(store);
+    res.status(201).json(withSaleAdStatus(newAd));
+  });
+
+  app.put('/api/admin/sale-ads/:id', requireAdmin, (req, res) => {
+    if (!Array.isArray(store.saleAds)) store.saleAds = [];
+    const idx = store.saleAds.findIndex((a) => a.id === req.params.id);
+    if (idx === -1) {
+      return res.status(404).json({ error: 'Sale advertisement not found.' });
+    }
+    const check = validateSaleAdPayload(req.body);
+    if (!check.valid || !check.normalized) {
+      return res.status(400).json({ error: check.error || 'Invalid advertisement data.' });
+    }
+    const existing = store.saleAds[idx];
+    const updated: SaleAdvertisement = {
+      ...existing,
+      ...check.normalized,
+      id: existing.id,
+      createdAt: existing.createdAt,
+      updatedAt: new Date().toISOString(),
+    };
+    store.saleAds[idx] = updated;
+    store.saleAdsSeeded = true;
+    saveStore(store);
+    res.json(withSaleAdStatus(updated));
+  });
+
+  app.patch('/api/admin/sale-ads/:id/toggle', requireAdmin, (req, res) => {
+    if (!Array.isArray(store.saleAds)) store.saleAds = [];
+    const idx = store.saleAds.findIndex((a) => a.id === req.params.id);
+    if (idx === -1) {
+      return res.status(404).json({ error: 'Sale advertisement not found.' });
+    }
+    const existing = store.saleAds[idx];
+    const nextActive = typeof req.body?.active === 'boolean' ? req.body.active : !existing.active;
+    const updated: SaleAdvertisement = {
+      ...existing,
+      active: nextActive,
+      updatedAt: new Date().toISOString(),
+    };
+    store.saleAds[idx] = updated;
+    store.saleAdsSeeded = true;
+    saveStore(store);
+    res.json(withSaleAdStatus(updated));
+  });
+
+  app.delete('/api/admin/sale-ads/:id', requireAdmin, (req, res) => {
+    if (!Array.isArray(store.saleAds)) store.saleAds = [];
+    const idx = store.saleAds.findIndex((a) => a.id === req.params.id);
+    if (idx === -1) {
+      return res.status(404).json({ error: 'Sale advertisement not found.' });
+    }
+    const [removed] = store.saleAds.splice(idx, 1);
+    store.saleAdsSeeded = true;
+    saveStore(store);
+    res.json({ deleted: true, id: removed.id });
   });
 
   // =========================================================================

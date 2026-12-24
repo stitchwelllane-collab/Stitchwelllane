@@ -1,5 +1,5 @@
 import React, { createContext, useContext, useState, useEffect, useRef } from 'react';
-import { Product, CartItem, Order, Coupon, UserProfile, ShippingAddress } from '../types';
+import { Product, CartItem, Order, Coupon, SaleAdvertisement, UserProfile, ShippingAddress } from '../types';
 import { INITIAL_PRODUCTS, INITIAL_COUPONS } from '../data/initialProducts';
 
 export type RouteType = 
@@ -63,6 +63,8 @@ interface ShopContextType {
   setShopFilters: React.Dispatch<React.SetStateAction<ShopFilterState>>;
   refreshProducts: () => Promise<void>;
   coupons: Coupon[];
+  saleAds: SaleAdvertisement[];
+  refreshSaleAds: () => Promise<void>;
   lastPlacedOrder: Order | null;
   setLastPlacedOrder: (order: Order | null) => void;
 }
@@ -181,6 +183,7 @@ export const ShopProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const [isSearchOpen, setIsSearchOpen] = useState(false);
   const [activeUser, setActiveUser] = useState<UserProfile>(DEMO_USER);
   const [coupons, setCoupons] = useState<Coupon[]>(INITIAL_COUPONS);
+  const [saleAds, setSaleAds] = useState<SaleAdvertisement[]>([]);
   const [lastPlacedOrder, setLastPlacedOrderState] = useState<Order | null>(() => {
     try {
       if (typeof window !== 'undefined') {
@@ -241,9 +244,22 @@ export const ShopProvider: React.FC<{ children: React.ReactNode }> = ({ children
   };
 
   // Pick up admin changes when the customer comes back to the tab / app
+  const refreshSaleAds = async () => {
+    try {
+      const res = await fetch('/api/sale-ads', { cache: 'no-store' });
+      const data = await res.json();
+      if (Array.isArray(data)) setSaleAds(data);
+    } catch {
+      // Keep existing ads on transient network error
+    }
+  };
+
   useEffect(() => {
     const onVisible = () => {
-      if (document.visibilityState === 'visible') refreshProducts();
+      if (document.visibilityState === 'visible') {
+        refreshProducts();
+        refreshSaleAds();
+      }
     };
     document.addEventListener('visibilitychange', onVisible);
     return () => document.removeEventListener('visibilitychange', onVisible);
@@ -262,9 +278,11 @@ export const ShopProvider: React.FC<{ children: React.ReactNode }> = ({ children
   useEffect(() => {
     refreshProducts();
     refreshCoupons();
-    // Periodically refresh coupons so Scheduled -> Active -> Expired transitions appear live without admin login
+    refreshSaleAds();
+    // Periodically refresh coupons & sale ads so Scheduled -> Active -> Expired transitions appear live without admin login
     const timer = setInterval(() => {
       refreshCoupons();
+      refreshSaleAds();
     }, 60 * 1000);
     return () => clearInterval(timer);
   }, []);
@@ -479,6 +497,8 @@ export const ShopProvider: React.FC<{ children: React.ReactNode }> = ({ children
         setShopFilters,
         refreshProducts,
         coupons,
+        saleAds,
+        refreshSaleAds,
         lastPlacedOrder,
         setLastPlacedOrder,
       }}

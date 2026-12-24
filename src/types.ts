@@ -343,6 +343,28 @@ export interface Coupon {
   updatedAt?: string;
 }
 
+export type SaleAdPosition = 'announcement_bar' | 'hero_sale_banner' | 'exclusive_sale_picks';
+export type SaleAdStatus = 'Scheduled' | 'Active' | 'Expired' | 'Inactive';
+
+export interface SaleAdvertisement {
+  id: string;
+  title: string;
+  subtitle?: string;
+  bannerImage?: string;
+  discountPercentage?: number | null;
+  description?: string;
+  buttonText?: string;
+  buttonUrl?: string;
+  startDate: string; // ISO-8601 timestamp in IST (+05:30)
+  expiryDate: string; // ISO-8601 timestamp in IST (+05:30)
+  position: SaleAdPosition;
+  priority: number; // Higher number = higher display priority
+  active: boolean;
+  status?: SaleAdStatus; // Computed dynamically in IST (Asia/Kolkata)
+  createdAt?: string;
+  updatedAt?: string;
+}
+
 export interface UserProfile {
   id: string;
   name: string;
