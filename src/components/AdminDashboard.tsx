@@ -212,7 +212,7 @@ export const AdminDashboard: React.FC = () => {
 
   // Admin Invoice / Label / Both Modal, Order Detail Modal & Business Settings State
   const [selectedAdminInvoiceOrder, setSelectedAdminInvoiceOrder] = useState<Order | null>(null);
-  const [selectedAdminDocMode, setSelectedAdminDocMode] = useState<'invoice' | 'label' | 'both'>('invoice');
+  const [selectedAdminDocMode, setSelectedAdminDocMode] = useState<'invoice' | 'label' | 'both'>('both');
   const [detailOrder, setDetailOrder] = useState<Order | null>(null);
   const [businessSettings, setBusinessSettings] = useState<BusinessSettings | null>(null);
   const [adminDownloadingPdfId, setAdminDownloadingPdfId] = useState<string | null>(null);
@@ -951,9 +951,12 @@ export const AdminDashboard: React.FC = () => {
     if (!adminToken) return;
     const headers: Record<string, string> = {
       Authorization: `Bearer ${adminToken}`,
+      'Cache-Control': 'no-cache',
       ...(init?.headers as Record<string, string> | undefined),
     };
-    const res = await fetch(url, { ...init, headers });
+    const sep = url.includes('?') ? '&' : '?';
+    const bustedUrl = !init?.method || init.method === 'GET' ? `${url}${sep}_t=${Date.now()}` : url;
+    const res = await fetch(bustedUrl, { ...init, headers, cache: 'no-store' });
     if (!res.ok) {
       const errData = await res.json().catch(() => ({}));
       throw new Error(errData.error || `Failed to download PDF (${res.status})`);
@@ -2736,32 +2739,42 @@ export const AdminDashboard: React.FC = () => {
                               </button>
                               <button
                                 onClick={() => {
-                                  setSelectedAdminDocMode('invoice');
+                                  setSelectedAdminDocMode('both');
                                   setSelectedAdminInvoiceOrder(o);
                                 }}
-                                title="Preview & Print Tax Invoice (A4) / Courier Label (4×6)"
+                                title="Preview & Print 2 Pages: Page 1 Tax Invoice (A4) + Page 2 Courier Label (4×6)"
                                 className="p-1.5 bg-[#8F774B] text-white hover:bg-[#7D663E] rounded transition-colors cursor-pointer"
                               >
                                 <FileText className="w-3.5 h-3.5" />
                               </button>
                               <button
+                                type="button"
+                                onClick={() => handleAdminDownloadBoth(o)}
+                                disabled={adminDownloadingPdfId === `${o.id}-both`}
+                                title="Download 2-Page PDF: Page 1 Tax Invoice (A4) + Page 2 Courier Label (4×6)"
+                                className="px-2 py-1 text-[11px] font-semibold bg-[#8F774B] text-white hover:bg-[#7D663E] rounded transition-colors disabled:opacity-50 inline-flex items-center gap-1 cursor-pointer"
+                              >
+                                <Download className="w-3 h-3" />
+                                <span>{adminDownloadingPdfId === `${o.id}-both` ? 'Generating...' : 'Print Both (2 Pages)'}</span>
+                              </button>
+                              <button
                                 onClick={() => handleAdminDownloadPdf(o)}
                                 disabled={adminDownloadingPdfId === o.id}
-                                title="Print Tax Invoice (A4 PDF · 210×297 mm)"
+                                title="Print Tax Invoice only (1 Page · A4 210×297 mm)"
                                 className="px-2 py-1 text-[11px] font-semibold bg-[#FAF8F5] border border-[#D5CBB9] text-[#181818] hover:bg-[#E8E2D6] rounded transition-colors disabled:opacity-50 inline-flex items-center gap-1 cursor-pointer"
                               >
                                 <Download className="w-3 h-3" />
-                                <span>Print Tax Invoice (A4)</span>
+                                <span>Tax Invoice (A4)</span>
                               </button>
                               <button
                                 type="button"
                                 onClick={() => handleAdminDownloadLabel(o)}
                                 disabled={adminDownloadingPdfId === `${o.id}-label`}
-                                title="Print Courier Label (4×6 in / 100×150 mm PDF)"
+                                title="Print Courier Label only (1 Page · 4×6 in / 100×150 mm)"
                                 className="px-2 py-1 text-[11px] font-semibold bg-white border border-[#181818] text-[#181818] hover:bg-[#FAF8F5] rounded transition-colors disabled:opacity-50 inline-flex items-center gap-1 cursor-pointer"
                               >
                                 <Truck className="w-3 h-3" />
-                                <span>Print Courier Label (4×6)</span>
+                                <span>Courier Label (4×6)</span>
                               </button>
                               {!o.archivedAt ? (
                                 <>

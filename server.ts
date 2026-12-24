@@ -3176,7 +3176,9 @@ export async function createApp(): Promise<express.Express> {
       res.setHeader('Content-Type', 'application/pdf');
       res.setHeader('Content-Disposition', `attachment; filename="${filename}"`);
       res.setHeader('Content-Length', pdfBuffer.length);
-      res.setHeader('Cache-Control', 'private, no-cache');
+      res.setHeader('Cache-Control', 'private, no-store, no-cache, must-revalidate');
+      res.setHeader('Pragma', 'no-cache');
+      res.setHeader('Expires', '0');
       res.send(pdfBuffer);
     } catch (err: any) {
       console.error('Invoice PDF Generation Error:', err);
@@ -3206,7 +3208,9 @@ export async function createApp(): Promise<express.Express> {
       res.setHeader('Content-Type', 'application/pdf');
       res.setHeader('Content-Disposition', `attachment; filename="${filename}"`);
       res.setHeader('Content-Length', pdfBuffer.length);
-      res.setHeader('Cache-Control', 'private, no-cache');
+      res.setHeader('Cache-Control', 'private, no-store, no-cache, must-revalidate');
+      res.setHeader('Pragma', 'no-cache');
+      res.setHeader('Expires', '0');
       res.send(pdfBuffer);
     } catch (err: any) {
       if (err instanceof MissingAwbError) {
@@ -3307,7 +3311,9 @@ export async function createApp(): Promise<express.Express> {
       res.setHeader('Content-Type', 'application/pdf');
       res.setHeader('Content-Disposition', 'attachment; filename="StitchwellLane-Invoice-And-Label.pdf"');
       res.setHeader('Content-Length', outBuf.length);
-      res.setHeader('Cache-Control', 'private, no-cache');
+      res.setHeader('Cache-Control', 'private, no-store, no-cache, must-revalidate');
+      res.setHeader('Pragma', 'no-cache');
+      res.setHeader('Expires', '0');
       res.send(outBuf);
     } catch (err: any) {
       if (err instanceof MissingAwbError) {
@@ -3345,7 +3351,9 @@ export async function createApp(): Promise<express.Express> {
       res.setHeader('Content-Type', 'application/pdf');
       res.setHeader('Content-Disposition', `attachment; filename="${filename}"`);
       res.setHeader('Content-Length', outBuf.length);
-      res.setHeader('Cache-Control', 'private, no-cache');
+      res.setHeader('Cache-Control', 'private, no-store, no-cache, must-revalidate');
+      res.setHeader('Pragma', 'no-cache');
+      res.setHeader('Expires', '0');
       res.send(outBuf);
     } catch (err: any) {
       if (err instanceof MissingAwbError) {

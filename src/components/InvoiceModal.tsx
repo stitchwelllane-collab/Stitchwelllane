@@ -152,9 +152,11 @@ export const InvoiceModal: React.FC<InvoiceModalProps> = ({
     setDownloading('invoice');
     try {
       const url = `/api/orders/${encodeURIComponent(orderId)}/invoice/pdf${
-        customerEmail && !adminToken ? `?email=${encodeURIComponent(customerEmail)}` : ''
+        customerEmail && !adminToken
+          ? `?email=${encodeURIComponent(customerEmail)}&_t=${Date.now()}`
+          : `?_t=${Date.now()}`
       }`;
-      const headers: Record<string, string> = {};
+      const headers: Record<string, string> = { 'Cache-Control': 'no-cache' };
       if (adminToken) {
         headers['Authorization'] = `Bearer ${adminToken}`;
       }
@@ -162,7 +164,7 @@ export const InvoiceModal: React.FC<InvoiceModalProps> = ({
         headers['X-Customer-Email'] = customerEmail;
       }
 
-      const res = await fetch(url, { headers });
+      const res = await fetch(url, { headers, cache: 'no-store' });
       if (!res.ok) {
         throw new Error('Failed to download invoice PDF.');
       }
@@ -199,9 +201,10 @@ export const InvoiceModal: React.FC<InvoiceModalProps> = ({
       if (order.courierName?.trim()) params.set('courierName', order.courierName.trim());
       if (order.trackingNumber?.trim()) params.set('awb', order.trackingNumber.trim());
       if (order.serviceType) params.set('serviceType', order.serviceType);
-      const qs = params.toString() ? `?${params.toString()}` : '';
-      const res = await fetch(`/api/admin/orders/${encodeURIComponent(order.id)}/label.pdf${qs}`, {
-        headers: { Authorization: `Bearer ${adminToken}` },
+      params.set('_t', String(Date.now()));
+      const res = await fetch(`/api/admin/orders/${encodeURIComponent(order.id)}/label.pdf?${params.toString()}`, {
+        headers: { Authorization: `Bearer ${adminToken}`, 'Cache-Control': 'no-cache' },
+        cache: 'no-store',
       });
       if (!res.ok) {
         const d = await res.json().catch(() => ({}));
@@ -240,9 +243,10 @@ export const InvoiceModal: React.FC<InvoiceModalProps> = ({
       if (order.courierName?.trim()) params.set('courierName', order.courierName.trim());
       if (order.trackingNumber?.trim()) params.set('awb', order.trackingNumber.trim());
       if (order.serviceType) params.set('serviceType', order.serviceType);
-      const qs = params.toString() ? `?${params.toString()}` : '';
-      const res = await fetch(`/api/admin/orders/${encodeURIComponent(order.id)}/documents.pdf${qs}`, {
-        headers: { Authorization: `Bearer ${adminToken}` },
+      params.set('_t', String(Date.now()));
+      const res = await fetch(`/api/admin/orders/${encodeURIComponent(order.id)}/documents.pdf?${params.toString()}`, {
+        headers: { Authorization: `Bearer ${adminToken}`, 'Cache-Control': 'no-cache' },
+        cache: 'no-store',
       });
       if (!res.ok) {
         const d = await res.json().catch(() => ({}));

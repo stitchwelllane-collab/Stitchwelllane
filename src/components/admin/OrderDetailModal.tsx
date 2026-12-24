@@ -116,9 +116,24 @@ export const OrderDetailModal: React.FC<Props> = ({
               <button
                 type="button"
                 disabled={!!busyAction}
+                onClick={() => runPrintAction('both', () => onPrintBoth(mergedOrder))}
+                className="px-3.5 py-2 bg-[#8F774B] text-white font-semibold rounded-lg hover:bg-[#7D663E] inline-flex items-center gap-1.5 disabled:opacity-50 cursor-pointer"
+                title="Download 2-page PDF: Page 1 A4 Tax Invoice, Page 2 4 × 6 Courier Label"
+              >
+                {busyAction === 'both' ? (
+                  <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                ) : (
+                  <Files className="w-3.5 h-3.5" />
+                )}
+                <span>Print Both Documents (2 Pages)</span>
+              </button>
+
+              <button
+                type="button"
+                disabled={!!busyAction}
                 onClick={() => runPrintAction('invoice', () => onPrintInvoice(order))}
                 className="px-3.5 py-2 bg-[#181818] text-white font-semibold rounded-lg hover:bg-[#2C2C2C] inline-flex items-center gap-1.5 disabled:opacity-50 cursor-pointer"
-                title="Download / print Tax Invoice only (A4 Portrait, 210 × 297 mm)"
+                title="Download / print Tax Invoice only (1 Page · A4 Portrait, 210 × 297 mm)"
               >
                 {busyAction === 'invoice' ? (
                   <Loader2 className="w-3.5 h-3.5 animate-spin" />
@@ -133,7 +148,7 @@ export const OrderDetailModal: React.FC<Props> = ({
                 disabled={!!busyAction}
                 onClick={() => runPrintAction('label', () => onPrintLabel(mergedOrder))}
                 className="px-3.5 py-2 bg-white border border-[#181818] text-[#181818] font-semibold rounded-lg hover:bg-[#EFE9DF] inline-flex items-center gap-1.5 disabled:opacity-50 cursor-pointer"
-                title="Download / print Courier Shipping Label only (4 × 6 in / 100 × 150 mm Portrait)"
+                title="Download / print Courier Shipping Label only (1 Page · 4 × 6 in / 100 × 150 mm Portrait)"
               >
                 {busyAction === 'label' ? (
                   <Loader2 className="w-3.5 h-3.5 animate-spin" />
@@ -141,21 +156,6 @@ export const OrderDetailModal: React.FC<Props> = ({
                   <Truck className="w-3.5 h-3.5" />
                 )}
                 <span>Print Courier Label (4 × 6)</span>
-              </button>
-
-              <button
-                type="button"
-                disabled={!!busyAction}
-                onClick={() => runPrintAction('both', () => onPrintBoth(mergedOrder))}
-                className="px-3.5 py-2 bg-[#8F774B] text-white font-semibold rounded-lg hover:bg-[#7D663E] inline-flex items-center gap-1.5 disabled:opacity-50 cursor-pointer"
-                title="Generate 2-page PDF: Page 1 A4 Tax Invoice, Page 2 4 × 6 Courier Label"
-              >
-                {busyAction === 'both' ? (
-                  <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                ) : (
-                  <Files className="w-3.5 h-3.5" />
-                )}
-                <span>Print Both Documents</span>
               </button>
             </div>
 
