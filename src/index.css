@@ -44,6 +44,29 @@
   background: #B8B0A0;
 }
 
+/* Subtle metallic-gold animated shimmer for the homepage Sale Announcement Bar */
+@keyframes saleGoldShimmer {
+  0% { background-position: 0% 50%; }
+  100% { background-position: 200% 50%; }
+}
+
+.sale-gold-shimmer {
+  background: linear-gradient(90deg, #D5B778 0%, #FAF0D7 40%, #C9A45A 65%, #D5B778 100%);
+  background-size: 200% auto;
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+  animation: saleGoldShimmer 5.5s linear infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .sale-gold-shimmer {
+    animation: none;
+    color: #E7CE98;
+    background: none;
+  }
+}
+
 /* Separate print page definitions: A4 Tax Invoice (210 × 297 mm) & 4 × 6 in Courier Label (100 × 150 mm).
    Setting @page margin: 0 suppresses browser-added URL/date headers & footers in Chromium/Edge;
    internal safe margins are applied directly on each sheet. */

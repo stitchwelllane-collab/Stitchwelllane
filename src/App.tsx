@@ -8,6 +8,11 @@ import { ShopProvider, useShop } from './context/ShopContext';
 import { AnnouncementBar } from './components/AnnouncementBar';
 import { Header } from './components/Header';
 import { HeroBanner } from './components/HeroBanner';
+import {
+  SaleAnnouncementBar,
+  SaleHeroBanner,
+  ExclusiveSalePicksSection,
+} from './components/SaleAdvertisementSection';
 import { ShopByCategory } from './components/ShopByCategory';
 import {
   NewArrivalsSection,
@@ -60,11 +65,16 @@ const AppContent: React.FC = () => {
       {/* 2. Top Navigation Bar */}
       <Header />
 
+      {/* 2b. Slim Sale Announcement Bar directly below navigation header (Homepage) */}
+      {currentRoute === 'home' && <SaleAnnouncementBar />}
+
       {/* 3. Main Customer Views */}
       <main className="flex-1">
         {currentRoute === 'home' && (
           <>
             <HeroBanner />
+            <SaleHeroBanner />
+            <ExclusiveSalePicksSection />
             <ShopByCategory />
             <NewArrivalsSection />
             <BestSellersSection />
