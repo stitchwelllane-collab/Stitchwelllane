@@ -1,14 +1,16 @@
 import React, { useState } from 'react';
-import { X, Printer, FileText, Truck, Check, Loader2 } from 'lucide-react';
+import { X, Printer, FileText, Truck, Check, Loader2, Files } from 'lucide-react';
 import { Order } from '../../types';
+import type { PrintDocumentMode } from '../InvoiceModal';
 
 interface Props {
   order: Order;
   adminToken: string;
   onClose: () => void;
-  onPrintLabel: (order: Order) => void;
-  onPrintInvoice: (order: Order) => void;
-  onViewInvoice: (order: Order) => void;
+  onPrintLabel: (order: Order) => Promise<void> | void;
+  onPrintInvoice: (order: Order) => Promise<void> | void;
+  onPrintBoth: (order: Order) => Promise<void> | void;
+  onViewDocument: (order: Order, doc: PrintDocumentMode) => void;
   onUpdated: () => Promise<void> | void;
   onToast: (msg: string) => void;
 }
@@ -19,7 +21,8 @@ export const OrderDetailModal: React.FC<Props> = ({
   onClose,
   onPrintLabel,
   onPrintInvoice,
-  onViewInvoice,
+  onPrintBoth,
+  onViewDocument,
   onUpdated,
   onToast,
 }) => {
@@ -30,6 +33,26 @@ export const OrderDetailModal: React.FC<Props> = ({
   );
   const [weightGrams, setWeightGrams] = useState(order.packageWeightGrams ? String(order.packageWeightGrams) : '');
   const [saving, setSaving] = useState(false);
+  const [busyAction, setBusyAction] = useState<PrintDocumentMode | null>(null);
+
+  const mergedOrder: Order = {
+    ...order,
+    courierName,
+    trackingNumber,
+    serviceType,
+    packageWeightGrams: weightGrams.trim() && Number.isFinite(Number(weightGrams)) && Number(weightGrams) > 0
+      ? Math.round(Number(weightGrams))
+      : order.packageWeightGrams,
+  };
+
+  const runPrintAction = async (mode: PrintDocumentMode, fn: () => Promise<void> | void) => {
+    setBusyAction(mode);
+    try {
+      await fn();
+    } finally {
+      setBusyAction(null);
+    }
+  };
 
   const handleSaveLogistics = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -78,32 +101,91 @@ export const OrderDetailModal: React.FC<Props> = ({
         </div>
 
         <div className="p-5 space-y-5 overflow-y-auto text-xs">
-          {/* Print Actions */}
-          <div className="flex flex-wrap items-center gap-2 bg-[#FAF8F5] p-3 rounded-xl border border-[#E8E2D6]">
-            <button
-              type="button"
-              onClick={() => onPrintLabel({ ...order, courierName, trackingNumber, serviceType })}
-              className="px-3.5 py-2 bg-[#181818] text-white font-semibold rounded-lg hover:bg-[#2C2C2C] inline-flex items-center gap-1.5 cursor-pointer"
-            >
-              <Truck className="w-3.5 h-3.5" />
-              <span>Print Shipping Label</span>
-            </button>
-            <button
-              type="button"
-              onClick={() => onPrintInvoice(order)}
-              className="px-3.5 py-2 bg-[#8F774B] text-white font-semibold rounded-lg hover:bg-[#7D663E] inline-flex items-center gap-1.5 cursor-pointer"
-            >
-              <Printer className="w-3.5 h-3.5" />
-              <span>Print Tax Invoice</span>
-            </button>
-            <button
-              type="button"
-              onClick={() => onViewInvoice(order)}
-              className="px-3 py-2 bg-white border border-[#D5CBB9] text-[#181818] font-semibold rounded-lg hover:bg-[#EFE9DF] inline-flex items-center gap-1.5 cursor-pointer"
-            >
-              <FileText className="w-3.5 h-3.5" />
-              <span>Preview Invoice</span>
-            </button>
+          {/* Separate Print Actions: Document 1 (A4 Tax Invoice) | Document 2 (4×6 Courier Label) | Both */}
+          <div className="bg-[#FAF8F5] p-3.5 rounded-xl border border-[#E8E2D6] space-y-2.5">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <p className="text-[11px] font-bold uppercase tracking-wider text-[#524E47]">
+                Print Documents (Separate Paper Sizes)
+              </p>
+              <span className="text-[10px] text-[#736E66]">
+                Doc 1: A4 (210 × 297 mm) · Doc 2: 4 × 6 in (100 × 150 mm)
+              </span>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                disabled={!!busyAction}
+                onClick={() => runPrintAction('invoice', () => onPrintInvoice(order))}
+                className="px-3.5 py-2 bg-[#181818] text-white font-semibold rounded-lg hover:bg-[#2C2C2C] inline-flex items-center gap-1.5 disabled:opacity-50 cursor-pointer"
+                title="Download / print Tax Invoice only (A4 Portrait, 210 × 297 mm)"
+              >
+                {busyAction === 'invoice' ? (
+                  <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                ) : (
+                  <Printer className="w-3.5 h-3.5" />
+                )}
+                <span>Print Tax Invoice (A4)</span>
+              </button>
+
+              <button
+                type="button"
+                disabled={!!busyAction}
+                onClick={() => runPrintAction('label', () => onPrintLabel(mergedOrder))}
+                className="px-3.5 py-2 bg-white border border-[#181818] text-[#181818] font-semibold rounded-lg hover:bg-[#EFE9DF] inline-flex items-center gap-1.5 disabled:opacity-50 cursor-pointer"
+                title="Download / print Courier Shipping Label only (4 × 6 in / 100 × 150 mm Portrait)"
+              >
+                {busyAction === 'label' ? (
+                  <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                ) : (
+                  <Truck className="w-3.5 h-3.5" />
+                )}
+                <span>Print Courier Label (4 × 6)</span>
+              </button>
+
+              <button
+                type="button"
+                disabled={!!busyAction}
+                onClick={() => runPrintAction('both', () => onPrintBoth(mergedOrder))}
+                className="px-3.5 py-2 bg-[#8F774B] text-white font-semibold rounded-lg hover:bg-[#7D663E] inline-flex items-center gap-1.5 disabled:opacity-50 cursor-pointer"
+                title="Generate 2-page PDF: Page 1 A4 Tax Invoice, Page 2 4 × 6 Courier Label"
+              >
+                {busyAction === 'both' ? (
+                  <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                ) : (
+                  <Files className="w-3.5 h-3.5" />
+                )}
+                <span>Print Both Documents</span>
+              </button>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-2 pt-1.5 border-t border-[#E8E2D6] text-[11px]">
+              <span className="text-[#736E66] font-medium">Browser Preview:</span>
+              <button
+                type="button"
+                onClick={() => onViewDocument(mergedOrder, 'invoice')}
+                className="px-2.5 py-1 bg-white border border-[#D5CBB9] text-[#181818] font-semibold rounded hover:bg-[#EFE9DF] inline-flex items-center gap-1 cursor-pointer"
+              >
+                <FileText className="w-3 h-3" />
+                <span>Invoice (A4)</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => onViewDocument(mergedOrder, 'label')}
+                className="px-2.5 py-1 bg-white border border-[#D5CBB9] text-[#181818] font-semibold rounded hover:bg-[#EFE9DF] inline-flex items-center gap-1 cursor-pointer"
+              >
+                <Truck className="w-3 h-3" />
+                <span>Label (4 × 6)</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => onViewDocument(mergedOrder, 'both')}
+                className="px-2.5 py-1 bg-white border border-[#D5CBB9] text-[#181818] font-semibold rounded hover:bg-[#EFE9DF] inline-flex items-center gap-1 cursor-pointer"
+              >
+                <Files className="w-3 h-3" />
+                <span>Both Preview</span>
+              </button>
+            </div>
           </div>
 
           {/* Buyer & Shipping Address */}

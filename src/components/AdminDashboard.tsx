@@ -210,8 +210,9 @@ export const AdminDashboard: React.FC = () => {
   const [packageWeightVal, setPackageWeightVal] = useState('');
   const [paymentStatusVal, setPaymentStatusVal] = useState('pending');
 
-  // Admin Invoice Modal, Order Detail Modal & Business Settings State
+  // Admin Invoice / Label / Both Modal, Order Detail Modal & Business Settings State
   const [selectedAdminInvoiceOrder, setSelectedAdminInvoiceOrder] = useState<Order | null>(null);
+  const [selectedAdminDocMode, setSelectedAdminDocMode] = useState<'invoice' | 'label' | 'both'>('invoice');
   const [detailOrder, setDetailOrder] = useState<Order | null>(null);
   const [businessSettings, setBusinessSettings] = useState<BusinessSettings | null>(null);
   const [adminDownloadingPdfId, setAdminDownloadingPdfId] = useState<string | null>(null);
@@ -968,7 +969,7 @@ export const AdminDashboard: React.FC = () => {
     window.URL.revokeObjectURL(downloadUrl);
   };
 
-  // Download Tax Invoice PDF as Store Admin
+  // Download Tax Invoice PDF as Store Admin (Document 1: A4 Portrait 210 × 297 mm)
   const handleAdminDownloadPdf = async (order: Order) => {
     if (!adminToken) return;
     setAdminDownloadingPdfId(order.id);
@@ -984,17 +985,41 @@ export const AdminDashboard: React.FC = () => {
     }
   };
 
-  // Download Courier Label PDF as Store Admin (requires AWB / trackingNumber)
+  const buildOrderLabelQuery = (order: Order) => {
+    const params = new URLSearchParams();
+    if (order.courierName?.trim()) params.set('courierName', order.courierName.trim());
+    if (order.trackingNumber?.trim()) params.set('awb', order.trackingNumber.trim());
+    if (order.serviceType) params.set('serviceType', order.serviceType);
+    return params.toString() ? `?${params.toString()}` : '';
+  };
+
+  // Download Courier Label PDF as Store Admin (Document 2: 4 × 6 in / 100 × 150 mm Portrait)
   const handleAdminDownloadLabel = async (order: Order) => {
     if (!adminToken) return;
     setAdminDownloadingPdfId(`${order.id}-label`);
     try {
       await downloadAdminPdf(
-        `/api/admin/orders/${encodeURIComponent(order.id)}/label.pdf`,
+        `/api/admin/orders/${encodeURIComponent(order.id)}/label.pdf${buildOrderLabelQuery(order)}`,
         `StitchwellLane-Courier-Label-${order.trackingNumber || order.id}.pdf`,
       );
     } catch (e: any) {
       alert(e.message || 'Error downloading courier label PDF');
+    } finally {
+      setAdminDownloadingPdfId(null);
+    }
+  };
+
+  // Download Both Documents PDF (Page 1: A4 Tax Invoice, Page 2: 4 × 6 Courier Label)
+  const handleAdminDownloadBoth = async (order: Order) => {
+    if (!adminToken) return;
+    setAdminDownloadingPdfId(`${order.id}-both`);
+    try {
+      await downloadAdminPdf(
+        `/api/admin/orders/${encodeURIComponent(order.id)}/documents.pdf${buildOrderLabelQuery(order)}`,
+        `StitchwellLane-Invoice-And-Label-${order.id}.pdf`,
+      );
+    } catch (e: any) {
+      alert(e.message || 'Error downloading combined documents PDF');
     } finally {
       setAdminDownloadingPdfId(null);
     }
@@ -1031,12 +1056,12 @@ export const AdminDashboard: React.FC = () => {
           : { ids: selectedOrderIds };
       const filename =
         mode === 'invoices'
-          ? 'StitchwellLane-Bulk-Tax-Invoices.pdf'
+          ? 'StitchwellLane-Bulk-Tax-Invoices-A4.pdf'
           : mode === 'documents'
-          ? 'StitchwellLane-Bulk-Labels-And-Invoices.pdf'
+          ? 'StitchwellLane-Invoice-And-Label-Bulk.pdf'
           : mode === 'labels_a4'
           ? 'StitchwellLane-Bulk-Courier-Labels-A4-2x2.pdf'
-          : 'StitchwellLane-Bulk-Courier-Labels-100x150.pdf';
+          : 'StitchwellLane-Bulk-Courier-Labels-4x6.pdf';
 
       await downloadAdminPdf(endpoint, filename, {
         method: 'POST',
@@ -2532,7 +2557,7 @@ export const AdminDashboard: React.FC = () => {
                     onClick={() => handleBulkOrderPdf('labels_single')}
                     className="px-3 py-1.5 rounded-lg bg-[#181818] text-white font-semibold hover:bg-[#2C2C2C] disabled:opacity-40 cursor-pointer"
                   >
-                    {bulkPdfLoading === 'labels_single' ? 'Generating...' : 'Print Labels (100×150)'}
+                    {bulkPdfLoading === 'labels_single' ? 'Generating...' : 'Print Labels (4×6)'}
                   </button>
                   <button
                     type="button"
@@ -2548,7 +2573,7 @@ export const AdminDashboard: React.FC = () => {
                     onClick={() => handleBulkOrderPdf('invoices')}
                     className="px-3 py-1.5 rounded-lg bg-white border border-[#D5CBB9] text-[#181818] font-semibold hover:bg-[#F0EAE1] disabled:opacity-40 cursor-pointer"
                   >
-                    {bulkPdfLoading === 'invoices' ? 'Generating...' : 'Print Invoices'}
+                    {bulkPdfLoading === 'invoices' ? 'Generating...' : 'Print Invoices (A4)'}
                   </button>
                   <button
                     type="button"
@@ -2556,7 +2581,7 @@ export const AdminDashboard: React.FC = () => {
                     onClick={() => handleBulkOrderPdf('documents')}
                     className="px-3 py-1.5 rounded-lg bg-[#8F774B] text-white font-semibold hover:bg-[#7D663E] disabled:opacity-40 cursor-pointer"
                   >
-                    {bulkPdfLoading === 'documents' ? 'Generating...' : 'Print Both'}
+                    {bulkPdfLoading === 'documents' ? 'Generating...' : 'Print Both Documents'}
                   </button>
                 </div>
               </div>
@@ -2710,30 +2735,33 @@ export const AdminDashboard: React.FC = () => {
                                 <span>Details</span>
                               </button>
                               <button
-                                onClick={() => setSelectedAdminInvoiceOrder(o)}
-                                title="Preview Tax Invoice"
-                                className="p-1.5 bg-[#8F774B] text-white hover:bg-[#7D663E] rounded transition-colors"
+                                onClick={() => {
+                                  setSelectedAdminDocMode('invoice');
+                                  setSelectedAdminInvoiceOrder(o);
+                                }}
+                                title="Preview & Print Tax Invoice (A4) / Courier Label (4×6)"
+                                className="p-1.5 bg-[#8F774B] text-white hover:bg-[#7D663E] rounded transition-colors cursor-pointer"
                               >
                                 <FileText className="w-3.5 h-3.5" />
                               </button>
                               <button
                                 onClick={() => handleAdminDownloadPdf(o)}
                                 disabled={adminDownloadingPdfId === o.id}
-                                title="Print Tax Invoice (PDF)"
+                                title="Print Tax Invoice (A4 PDF · 210×297 mm)"
                                 className="px-2 py-1 text-[11px] font-semibold bg-[#FAF8F5] border border-[#D5CBB9] text-[#181818] hover:bg-[#E8E2D6] rounded transition-colors disabled:opacity-50 inline-flex items-center gap-1 cursor-pointer"
                               >
                                 <Download className="w-3 h-3" />
-                                <span>Print Tax Invoice</span>
+                                <span>Print Tax Invoice (A4)</span>
                               </button>
                               <button
                                 type="button"
                                 onClick={() => handleAdminDownloadLabel(o)}
                                 disabled={adminDownloadingPdfId === `${o.id}-label`}
-                                title="Print Courier Shipping Label (100×150 mm PDF)"
+                                title="Print Courier Label (4×6 in / 100×150 mm PDF)"
                                 className="px-2 py-1 text-[11px] font-semibold bg-white border border-[#181818] text-[#181818] hover:bg-[#FAF8F5] rounded transition-colors disabled:opacity-50 inline-flex items-center gap-1 cursor-pointer"
                               >
                                 <Truck className="w-3 h-3" />
-                                <span>Print Shipping Label</span>
+                                <span>Print Courier Label (4×6)</span>
                               </button>
                               {!o.archivedAt ? (
                                 <>
@@ -4448,11 +4476,23 @@ export const AdminDashboard: React.FC = () => {
         </div>
       )}
 
-      {/* MODAL: View Tax Invoice (Store Admin) */}
+      {/* MODAL: View / Print Separate Tax Invoice (A4) & Courier Label (4×6) (Store Admin) */}
       {selectedAdminInvoiceOrder && (
         <InvoiceModal
           orderId={selectedAdminInvoiceOrder.id}
+          order={orders.find((x) => x.id === selectedAdminInvoiceOrder.id) || selectedAdminInvoiceOrder}
           adminToken={adminToken || undefined}
+          initialDoc={selectedAdminDocMode}
+          onDownloadLabel={() =>
+            handleAdminDownloadLabel(
+              orders.find((x) => x.id === selectedAdminInvoiceOrder.id) || selectedAdminInvoiceOrder
+            )
+          }
+          onDownloadBoth={() =>
+            handleAdminDownloadBoth(
+              orders.find((x) => x.id === selectedAdminInvoiceOrder.id) || selectedAdminInvoiceOrder
+            )
+          }
           onClose={() => setSelectedAdminInvoiceOrder(null)}
         />
       )}
@@ -4720,7 +4760,11 @@ export const AdminDashboard: React.FC = () => {
           onClose={() => setDetailOrder(null)}
           onPrintLabel={(ord) => handleAdminDownloadLabel(ord)}
           onPrintInvoice={(ord) => handleAdminDownloadPdf(ord)}
-          onViewInvoice={(ord) => setSelectedAdminInvoiceOrder(ord)}
+          onPrintBoth={(ord) => handleAdminDownloadBoth(ord)}
+          onViewDocument={(ord, doc) => {
+            setSelectedAdminDocMode(doc);
+            setSelectedAdminInvoiceOrder(ord);
+          }}
           onUpdated={fetchAdminData}
           onToast={showToast}
         />

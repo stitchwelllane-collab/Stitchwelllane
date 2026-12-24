@@ -3280,7 +3280,7 @@ export async function createApp(): Promise<express.Express> {
   app.post('/api/admin/orders/invoices.pdf', requireAdmin, handleBulkInvoicesPdf);
   app.get('/api/admin/orders/invoices.pdf', requireAdmin, handleBulkInvoicesPdf);
 
-  // Admin-only: Merged Label + Tax Invoice PDF per selected order
+  // Admin-only: Combined Documents PDF — Document 1: A4 Tax Invoice (210×297 mm), Document 2: 4×6 Courier Label (100×150 mm)
   app.post('/api/admin/orders/documents.pdf', requireAdmin, async (req, res) => {
     try {
       const { ids } = req.body || {};
@@ -3296,16 +3296,16 @@ export async function createApp(): Promise<express.Express> {
 
       const orderedBuffers: Buffer[] = [];
       for (const o of orders) {
-        const [labelBuf, invBuf] = await Promise.all([
-          generateCourierLabelPdfBuffer(orderForLabel(o)),
+        const [invBuf, labelBuf] = await Promise.all([
           generateInvoicePdfBuffer(buildInvoiceFromOrder(o)),
+          generateCourierLabelPdfBuffer(orderForLabel(o)),
         ]);
-        orderedBuffers.push(labelBuf, invBuf);
+        orderedBuffers.push(invBuf, labelBuf);
       }
       const outBuf = await mergePdfBuffers(orderedBuffers);
 
       res.setHeader('Content-Type', 'application/pdf');
-      res.setHeader('Content-Disposition', 'attachment; filename="StitchwellLane-Labels-And-Invoices.pdf"');
+      res.setHeader('Content-Disposition', 'attachment; filename="StitchwellLane-Invoice-And-Label.pdf"');
       res.setHeader('Content-Length', outBuf.length);
       res.setHeader('Cache-Control', 'private, no-cache');
       res.send(outBuf);
@@ -3315,6 +3315,44 @@ export async function createApp(): Promise<express.Express> {
       }
       console.error('Merged Documents PDF Error:', err);
       res.status(500).json({ error: 'Failed to generate merged documents PDF', details: err.message });
+    }
+  });
+
+  // Admin-only: Single-order combined PDF (Page 1: A4 Tax Invoice, Page 2: 4×6 Courier Label) with optional courier/AWB overrides
+  app.get('/api/admin/orders/:id/documents.pdf', requireAdmin, async (req, res) => {
+    try {
+      const order = store.orders.find((o) => o.id.toUpperCase() === req.params.id.toUpperCase());
+      if (!order) {
+        return res.status(404).json({ error: 'Order not found' });
+      }
+      const overrides = {
+        courierName: typeof req.query.courierName === 'string' ? req.query.courierName : undefined,
+        trackingNumber: typeof req.query.awb === 'string' ? req.query.awb : undefined,
+        serviceType:
+          req.query.serviceType === 'Express'
+            ? ('Express' as const)
+            : req.query.serviceType === 'Normal'
+            ? ('Normal' as const)
+            : undefined,
+      };
+      const [invBuf, labelBuf] = await Promise.all([
+        generateInvoicePdfBuffer(buildInvoiceFromOrder(order)),
+        generateCourierLabelPdfBuffer(orderForLabel(order), overrides),
+      ]);
+      const outBuf = await mergePdfBuffers([invBuf, labelBuf]);
+
+      const filename = `StitchwellLane-Invoice-And-Label-${order.id}.pdf`;
+      res.setHeader('Content-Type', 'application/pdf');
+      res.setHeader('Content-Disposition', `attachment; filename="${filename}"`);
+      res.setHeader('Content-Length', outBuf.length);
+      res.setHeader('Cache-Control', 'private, no-cache');
+      res.send(outBuf);
+    } catch (err: any) {
+      if (err instanceof MissingAwbError) {
+        return res.status(400).json({ error: err.message });
+      }
+      console.error('Single Order Combined PDF Error:', err);
+      res.status(500).json({ error: 'Failed to generate combined documents PDF', details: err.message });
     }
   });
 
