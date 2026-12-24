@@ -116,12 +116,37 @@ input,select{font:inherit;font-size:16px}
 .qty{display:inline-flex;align-items:center;border:1px solid var(--ln);border-radius:12px;background:#fff}
 .qty button{width:34px;height:34px;font-size:18px;font-weight:700}.qty span{width:22px;text-align:center;font-weight:700}
 .rm{color:var(--mu);font-size:12px;font-weight:600;text-decoration:underline}
-.cpn{display:flex;gap:8px;margin:0 16px 12px}
-.cpn input,.fld input,.fld select{flex:1;border:1px solid var(--ln);border-radius:12px;padding:12px 14px;background:#fff;outline:0;color:var(--ink);width:100%}
+.cpn-wrap{margin:0 16px 12px;background:#fff;border:1px solid var(--ln);border-radius:16px;padding:12px 13px}
+.cpn-head{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:9px}
+.cpn-title{display:flex;align-items:center;gap:6px;font-size:12px;font-weight:800;letter-spacing:.06em;text-transform:uppercase;color:var(--ink)}
+.cpn-toggle{font-size:11.5px;font-weight:700;color:var(--m);display:inline-flex;align-items:center;gap:3px}
+.cpn-best{display:flex;align-items:center;justify-content:space-between;gap:8px;background:#FAF5E9;border:1px solid #DFCCA3;border-radius:12px;padding:9px 10px;margin-bottom:9px;font-size:12px;color:#3A3020}
+.cpn-best button{flex:none;background:var(--ink);color:#fff;font-size:10.5px;font-weight:700;letter-spacing:.05em;text-transform:uppercase;padding:6px 10px;border-radius:8px}
+.cpn{display:flex;gap:8px;margin:0}
+.cpn input,.fld input,.fld select{flex:1;border:1px solid var(--ln);border-radius:12px;padding:11px 13px;background:#fff;outline:0;color:var(--ink);width:100%}
 .cpn input:focus,.fld input:focus,.fld select:focus{border-color:var(--g);box-shadow:0 0 0 1px var(--g)}
-.cpn .btn{width:92px;background:var(--ink);color:#fff}
-.applied{display:flex;gap:8px;align-items:center;background:var(--gs);border:1px solid var(--g);border-radius:14px;padding:13px 14px;margin:0 16px 12px;font-weight:700;font-size:13.5px}
-.applied button{margin-left:auto;color:var(--m);font-size:13px}
+.cpn .btn{width:84px;min-height:44px;background:var(--ink);color:#fff;font-size:13px;border-radius:12px}
+.applied{display:flex;gap:8px;align-items:flex-start;background:#ECF7EE;border:1px solid #A9D6B4;border-radius:12px;padding:11px 12px;margin:0;font-weight:700;font-size:12.5px;color:#1F4D2A}
+.applied .acts{margin-left:auto;display:flex;flex-direction:column;align-items:flex-end;gap:3px;flex:none}
+.applied button.rmc{color:var(--bad);font-size:11.5px;font-weight:700}
+.applied button.chc{color:var(--m);font-size:11px;font-weight:700}
+.cpn-list{margin-top:10px;display:grid;gap:9px;max-height:310px;overflow-y:auto;padding-right:2px}
+.cpn-card{border:1px solid #DFCCA3;border-radius:13px;background:#FFFDF9;overflow:hidden}
+.cpn-card.lock{border-color:var(--ln);background:#F7F4EE;opacity:.92}
+.cpn-card.on{border-color:#5AA56F;background:#F1FAF3}
+.cpn-top{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:9px 11px;border-bottom:1px dashed var(--ln)}
+.cpn-code{font-family:ui-monospace,Menlo,monospace;font-size:11.5px;font-weight:800;letter-spacing:.04em;background:#FAF5E9;border:1px dashed #C6AB6E;color:var(--ink);padding:3px 7px;border-radius:6px}
+.cpn-card.lock .cpn-code{background:#EAE4DA;border-color:#C5BBAA;color:var(--mu)}
+.cpn-best-tag{background:#8F774B;color:#fff;font-size:9px;font-weight:800;letter-spacing:.06em;padding:2px 6px;border-radius:4px;margin-left:5px;text-transform:uppercase}
+.cpn-val{font-size:12px;font-weight:800;color:var(--ink);white-space:nowrap}
+.cpn-body{padding:9px 11px;font-size:12px;color:#473E3A;line-height:1.4}
+.cpn-meta{font-size:11px;color:var(--mu);margin-top:4px;display:flex;flex-wrap:wrap;gap:8px}
+.cpn-foot{margin-top:8px;display:flex;align-items:center;justify-content:space-between;gap:8px}
+.cpn-foot .sav{font-size:11.5px;font-weight:700;color:var(--ok)}
+.cpn-foot .need{font-size:11px;font-weight:700;color:#8A5A10}
+.cpn-foot button{padding:7px 11px;border-radius:8px;font-size:11px;font-weight:800;text-transform:uppercase;letter-spacing:.04em;background:var(--ink);color:#fff}
+.cpn-foot button[disabled]{background:#DDD6CA;color:#81786F;cursor:default}
+.cpn-foot button.rmb{background:#fff;border:1px solid #DFB1AE;color:var(--bad)}
 .ln{display:flex;justify-content:space-between;padding:4px 0;color:var(--mu);font-size:14px}
 .ln b{color:var(--ink);font-weight:600;white-space:nowrap}.ln .gr{color:var(--ok)}
 .tot{border-top:1px solid var(--ln);margin-top:8px;padding-top:10px;display:flex;justify-content:space-between;font-weight:800;font-size:17px}.tot span:last-child{color:var(--m)}
@@ -180,9 +205,9 @@ input,select{font:inherit;font-size:16px}
 </main>
 <script>
 {
-let P=[];
+let P=[],CPNS=[];
 const STATES=["Andhra Pradesh","Assam","Bihar","Delhi","Goa","Gujarat","Haryana","Karnataka","Kerala","Madhya Pradesh","Maharashtra","Odisha","Punjab","Rajasthan","Tamil Nadu","Telangana","Uttar Pradesh","West Bengal"];
-const S={tab:'home',stack:[],cart:[],wish:new Set(),coupon:null,cmsg:'',delivery:'standard',pay:'razorpay',q:'',cat:null,gender:'all',
+const S={tab:'home',stack:[],cart:[],wish:new Set(),coupon:null,cmsg:'',cmsgOk:false,ccInput:'',showCpns:false,delivery:'standard',pay:'razorpay',q:'',cat:null,gender:'all',
   prof:{name:'',email:'',phone:'',street:'',city:'',state:'Gujarat',pin:''},errs:{},order:null,orders:[],sel:{}};
 const $=id=>document.getElementById(id);
 const esc=s=>String(s??'').replace(/[&<>"']/g,m=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[m]));
@@ -201,8 +226,15 @@ const stars=p=>p.reviews.length?`<i>★</i> <b>${(p.reviews.reduce((a,r)=>a+r.r,
 
 // totals: prices exclude GST unless product has custom gstRatePercent (CBIC Notification 9/2025: garment <= Rs 2,500 5%, > Rs 2,500 18%)
 const gstRate=(pr,custom)=>(custom!==undefined&&custom!==null&&String(custom).trim()!==''&&Number.isFinite(Number(custom))&&Number(custom)>=0)?Number(custom):(pr<=2500?5:18);
+const cpnActiveNow=c=>{if(!c||c.active===false)return false;if(c.status&&c.status!=='Active')return false;const now=Date.now();if(c.startDate&&now<Date.parse(c.startDate))return false;if(c.expiryDate&&now>=Date.parse(c.expiryDate))return false;return true;};
+const cpnDisc=(c,sub)=>{const s=Math.max(0,+sub||0);const raw=c.discountType==='percentage'?Math.round(s*(+c.discountValue||0)/100):(+c.discountValue||0);const cap=+c.maxDiscount;const out=Number.isFinite(cap)&&cap>0?Math.min(raw,cap):raw;return Math.max(0,Math.min(out,s));};
+const fmtIST=iso=>{if(!iso)return '';const d=new Date(iso);if(isNaN(d.getTime()))return '';return d.toLocaleString('en-IN',{timeZone:'Asia/Kolkata',day:'2-digit',month:'short',year:'numeric',hour:'2-digit',minute:'2-digit',hour12:true})+' IST';};
+const evalCpns=sub=>{const elig=[],lock=[];for(const c of CPNS){if(!cpnActiveNow(c))continue;const min=Math.max(0,+c.minOrderValue||0),need=Math.max(0,min-sub),ok=sub>=min,disc=ok?cpnDisc(c,sub):0;const e={c,ok,disc,need,best:false};ok?elig.push(e):lock.push(e);}
+ elig.sort((a,b)=>b.disc-a.disc||(+(a.c.minOrderValue||0)-+(b.c.minOrderValue||0)));
+ lock.sort((a,b)=>a.need-b.need||(+(b.c.discountValue||0)-+(a.c.discountValue||0)));
+ const best=elig.length&&elig[0].disc>0?elig[0]:null;if(best)best.best=true;return{all:[...elig,...lock],elig,lock,best};};
 const T=()=>{const sub=S.cart.reduce((a,i)=>a+byId(i.id).price*i.qty,0);let disc=0;
-  if(S.coupon){const c=S.coupon;disc=sub>=c.min?(c.type==='percentage'?Math.round(sub*c.v/100):c.v):0;disc=Math.min(disc,sub);}
+  if(S.coupon){const c=S.coupon;disc=sub>=c.min?(c.type==='percentage'?Math.round(sub*c.v/100):c.v):0;if(c.max>0)disc=Math.min(disc,c.max);disc=Math.min(disc,sub);}
   const taxable=sub-disc,free=sub>=1499,ship=!S.cart.length?0:S.delivery==='express'?149:free?0:99;
   const f=sub?taxable/sub:0,rates=[...new Set(S.cart.map(i=>{const p=byId(i.id);return gstRate(p.price,p.gstRatePercent);}))].sort((a,b)=>a-b);
   const gst=Math.round(S.cart.reduce((a,i)=>{const p=byId(i.id),r=gstRate(p.price,p.gstRatePercent);return a+p.price*i.qty*f*r/100;},0));
@@ -242,12 +274,22 @@ wish(){const list=P.filter(p=>S.wish.has(p.id));
  return top('Wishlist',false,true)+(list.length?`<div class="grid">${list.map(card).join('')}</div>`:empty('wish','Your wishlist is empty','Tap the heart on any outfit to save it here.','Explore the collection','shop'));},
 bag(){if(!S.cart.length)return top('Bag',false,true)+empty('bag','Your bag is empty','Find something you love from our festive collection.','Start shopping','shop');
  const t=T();
+ const ev=evalCpns(t.sub);
+ const showBest=ev.best&&(!S.coupon||(S.coupon.code.toUpperCase()!==ev.best.c.code.toUpperCase()&&ev.best.disc>t.disc));
+ const cpnCards=ev.all.length?ev.all.map(({c,ok,disc,need,best})=>{const isOn=S.coupon&&S.coupon.code.toUpperCase()===String(c.code).toUpperCase();const lbl=c.discountType==='percentage'?`${c.discountValue}% OFF`:`₹${Number(c.discountValue).toLocaleString('en-IN')} OFF`;const exp=fmtIST(c.expiryDate);
+  return `<div class="cpn-card ${isOn?'on':ok?'':'lock'}"><div class="cpn-top"><div style="min-width:0;display:flex;align-items:center;flex-wrap:wrap;gap:4px"><span class="cpn-code">${esc(c.code)}</span>${best&&ok?'<span class="cpn-best-tag">Best</span>':''}</div><span class="cpn-val">${lbl}</span></div><div class="cpn-body">${c.description?`<div>${esc(c.description)}</div>`:''}<div class="cpn-meta">${+c.minOrderValue>0?`<span>Min. order <b>${inr(c.minOrderValue)}</b></span>`:''}${+c.maxDiscount>0?`<span>Max. <b>${inr(c.maxDiscount)}</b></span>`:''}</div>${exp?`<div class="cpn-meta"><span>Valid till ${esc(exp)}</span></div>`:''}<div class="cpn-foot">${ok?`<span class="sav">${isOn?'Saving ':'You save '}${inr(disc)}</span>`:`<span class="need">Add ${inr(need)} more</span>`}${isOn?`<button class="rmb" data-uncoupon>Remove</button>`:`<button data-apply-code="${esc(c.code)}" ${ok?'':'disabled'}>Apply Coupon</button>`}</div></div></div>`;}).join('')
+  :'<div class="mut" style="text-align:center;padding:12px 6px">No active offers right now. You can still enter a code above.</div>';
  return `${top('Bag ('+count()+')',false,true)}
  <div class="box"><b style="font-size:13.5px;display:flex;gap:8px;align-items:center;color:${t.free?'var(--ok)':'var(--m)'}">${ic('truck',20)}<span style="color:var(--ink)">${t.free?'You have unlocked free shipping!':'Add '+inr(t.need)+' more for free shipping'}</span></b><div class="prog"><i style="width:${Math.min(100,t.sub/1499*100)}%;background:${t.free?'var(--ok)':'var(--g)'}"></i></div></div>
  ${S.cart.map((it,k)=>{const p=byId(it.id);return `<div class="box item"><img src="${p.imgs[0]}" alt="" data-open="${p.id}"><div style="flex:1"><div class="n">${esc(p.name)}</div><div class="mut" style="margin:3px 0 8px">Size ${esc(it.size)} · ${esc(it.color)}</div><div style="display:flex;justify-content:space-between;align-items:center"><span class="qty"><button data-q="${k}" data-d="-1" aria-label="Less">−</button><span>${it.qty}</span><button data-q="${k}" data-d="1" aria-label="More">+</button></span><div style="text-align:right"><div class="pr" style="margin:0;justify-content:flex-end">${inr(p.price*it.qty)}</div>${p.orig>p.price?`<div class="orig" style="font-size:11px">${inr(p.orig*it.qty)}</div>`:''}<div class="mut" style="font-size:10.5px">+ ${gstRate(p.price,p.gstRatePercent)}% GST extra</div></div></div><button class="rm" data-rm="${k}" style="margin-top:8px">Remove</button></div></div>`}).join('')}
- ${S.coupon&&t.disc?`<div class="applied">${ic('tag',20,'style="color:var(--m)"')}${S.coupon.code} applied · you save ${inr(t.disc)}<button data-uncoupon>Remove</button></div>`
-  :`<div class="cpn"><input id="cc" placeholder="Coupon code (e.g. STITCH10)" aria-label="Coupon code" autocapitalize="characters"><button class="btn" data-coupon>Apply</button></div>`}
- ${S.cmsg?`<p class="msg">${esc(S.cmsg)}</p>`:''}
+ <div class="cpn-wrap">
+  <div class="cpn-head"><span class="cpn-title">${ic('tag',15,'style="color:#8F774B"')}Apply Coupon</span><button class="cpn-toggle" data-toggle-cpns>${S.showCpns?'Hide Coupons':'View Available Coupons'}${ev.all.length?' ('+ev.all.length+')':''}</button></div>
+  ${showBest?`<div class="cpn-best"><span>Save <b>${inr(ev.best.disc)}</b> with <b>${esc(ev.best.c.code)}</b></span><button data-apply-code="${esc(ev.best.c.code)}">Apply Best</button></div>`:''}
+  ${S.coupon&&t.disc?`<div class="applied">${ic('check',18,'style="color:var(--ok);flex:none;margin-top:1px"')}<div><div>${esc(S.coupon.code)} applied</div><div style="font-size:11.5px;font-weight:600;color:#2E7D4F">You save ${inr(t.disc)} on this bag</div></div><div class="acts"><button class="rmc" data-uncoupon>Remove</button>${ev.all.length>1?`<button class="chc" data-toggle-cpns>Change</button>`:''}</div></div>`
+   :`<div class="cpn"><input id="cc" value="${esc(S.ccInput)}" placeholder="Enter coupon code" aria-label="Coupon code" autocapitalize="characters"><button class="btn" data-coupon>Apply</button></div>`}
+  ${S.cmsg?`<p class="msg ${S.cmsgOk?'ok':''}" style="margin:8px 0 0">${esc(S.cmsg)}</p>`:''}
+  ${S.showCpns?`<div class="cpn-list">${cpnCards}</div>`:''}
+ </div>
  ${summary(t)}<div style="height:90px"></div>`;},
 acc(){const p=S.prof;
  return `${top('Account',false,true)}<div class="prof"><div class="av serif">${esc((p.name.trim()[0]||'S').toUpperCase())}</div><div><div class="serif" style="font-size:24px">${esc(p.name||'Welcome')}</div><div style="opacity:.8;font-size:13px">${esc(p.email||'Your details are saved after your first order')}</div></div></div>
@@ -331,15 +373,15 @@ const validate=()=>{const p=S.prof,e={};
  if(!/^\d{6}$/.test(p.pin.trim()))e.pin='Enter a valid 6-digit PIN code';
  S.errs=e;return !Object.keys(e).length;};
 
-$('app').addEventListener('input',e=>{const k=e.target.dataset&&e.target.dataset.f;if(k){S.prof[k]=e.target.value;if(S.errs[k]){delete S.errs[k];}}});
+$('app').addEventListener('input',e=>{if(e.target.id==='cc'){S.ccInput=e.target.value;return;}const k=e.target.dataset&&e.target.dataset.f;if(k){S.prof[k]=e.target.value;if(S.errs[k]){delete S.errs[k];}}});
 $('app').addEventListener('change',e=>{const k=e.target.dataset&&e.target.dataset.f;if(k)S.prof[k]=e.target.value;});
 $('app').addEventListener('keydown',e=>{if(e.key==='Enter'&&e.target.id==='cc'){e.preventDefault();applyCoupon();}if(e.key==='Enter'&&e.target.dataset&&e.target.dataset.open){e.target.click();}});
-async function applyCoupon(){const v=(($('cc')||{}).value||'').trim();if(!v)return;const t=T();
+async function applyCoupon(codeOverride){const v=String(codeOverride!==undefined?codeOverride:(($('cc')||{}).value||S.ccInput||'')).trim();if(!v)return;S.ccInput=v.toUpperCase();const t=T();
  try{const r=await fetch('/api/coupons/validate',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({code:v,subtotal:t.sub})});
   const d=await r.json().catch(()=>({}));
-  if(r.ok&&d.valid&&d.coupon){const c=d.coupon;S.coupon={code:String(c.code||v).toUpperCase(),type:c.discountType==='percentage'?'percentage':'fixed',v:+c.discountValue||0,min:+c.minOrderValue||0};S.cmsg='';toast('Coupon applied: '+S.coupon.code);}
-  else{S.coupon=null;S.cmsg=d.error||'Invalid or expired coupon code';}
- }catch{S.coupon=null;S.cmsg='No internet connection. Please try again.';}
+  if(r.ok&&d.valid&&d.coupon){const c=d.coupon;S.coupon={code:String(c.code||v).toUpperCase(),type:c.discountType==='percentage'?'percentage':'fixed',v:+c.discountValue||0,min:+c.minOrderValue||0,max:+c.maxDiscount||0};S.cmsg='Coupon '+S.coupon.code+' applied! Saved '+inr(d.discountAmount||cpnDisc(c,t.sub));S.cmsgOk=true;S.showCpns=false;toast('Saved '+inr(d.discountAmount||cpnDisc(c,t.sub)));}
+  else{S.coupon=null;S.cmsg=d.error||'Invalid or expired coupon code';S.cmsgOk=false;}
+ }catch{S.coupon=null;S.cmsg='No internet connection. Please try again.';S.cmsgOk=false;}
  save();render(true);}
 $('app').addEventListener('click',e=>{const el=e.target.closest('button,[data-open]');if(!el)return;const d=el.dataset;
  if(d.wish){e.stopPropagation();S.wish.has(d.wish)?S.wish.delete(d.wish):S.wish.add(d.wish);toast(S.wish.has(d.wish)?'Saved to wishlist':'Removed from wishlist');render(true);return;}
@@ -359,10 +401,12 @@ $('app').addEventListener('click',e=>{const el=e.target.closest('button,[data-op
    const ex=S.cart.find(i=>i.id===p.id&&i.size===sel.size&&i.color===sel.color);ex?ex.qty+=sel.qty:S.cart.push({id:p.id,size:sel.size,color:sel.color,qty:sel.qty});
    S.coupon=null;S.cmsg='';
    if('buy' in d){push('checkout');}else{toast('Added to bag');render(true);}return;}}
- if(d.q!==undefined){const it=S.cart[+d.q];it.qty=Math.max(1,Math.min(10,it.qty+ +d.d));S.coupon=S.coupon&&T().sub>=S.coupon.min?S.coupon:null;render(true);return;}
- if(d.rm!==undefined){S.cart.splice(+d.rm,1);S.coupon=null;toast('Removed from bag');render(true);return;}
+ if(d.q!==undefined){const it=S.cart[+d.q];it.qty=Math.max(1,Math.min(10,it.qty+ +d.d));if(S.coupon&&T().sub<S.coupon.min){S.coupon=null;S.cmsg='Coupon removed as bag value is below minimum order.';S.cmsgOk=false;}render(true);return;}
+ if(d.rm!==undefined){S.cart.splice(+d.rm,1);if(S.coupon&&T().sub<S.coupon.min){S.coupon=null;S.cmsg='Coupon removed as bag value is below minimum order.';S.cmsgOk=false;}toast('Removed from bag');render(true);return;}
+ if('toggleCpns' in d){S.showCpns=!S.showCpns;if(S.showCpns)loadCoupons();render(true);return;}
+ if(d.applyCode){applyCoupon(d.applyCode);return;}
  if('coupon' in d){applyCoupon();return;}
- if('uncoupon' in d){S.coupon=null;render(true);return;}
+ if('uncoupon' in d){S.coupon=null;S.ccInput='';S.cmsg='Coupon removed. Bag total updated.';S.cmsgOk=true;render(true);return;}
  if(d.del){S.delivery=d.del;render(true);return;}
  if(d.pay){S.pay=d.pay;render(true);return;}
  if('place' in d){if(!validate()){render(true);toast('Please fill the highlighted fields');return;}placeOrder();return;}
@@ -400,6 +444,9 @@ const mapP=p=>{const pr=+p.price||0,og=+(p.originalPrice||pr)||0,pct=+p.discount
 function save(){try{localStorage.setItem('swl_app_state',JSON.stringify({cart:S.cart,wish:[...S.wish],prof:S.prof,orders:S.orders}));}catch{}}
 function restore(){try{const d=JSON.parse(localStorage.getItem('swl_app_state')||'null');if(!d)return;
   S.cart=Array.isArray(d.cart)?d.cart:[];S.wish=new Set(d.wish||[]);S.prof={...S.prof,...(d.prof||{})};S.orders=Array.isArray(d.orders)?d.orders:[];}catch{}}
+async function loadCoupons(){
+  try{const r=await fetch('/api/coupons',{cache:'no-store'});const d=await r.json();if(Array.isArray(d)){CPNS=d;if(S.tab==='bag')render(true);}}catch{}
+}
 async function loadProducts(){
   try{const r=await fetch('/api/products',{cache:'no-store'});const d=await r.json();const list=Array.isArray(d)?d:(d.products||[]);
     P=list.map(mapP);
@@ -407,7 +454,8 @@ async function loadProducts(){
     render(true);
   }catch{ if(!P.length){$('view').innerHTML='<div style="padding:60px 24px;text-align:center"><b>Could not load the collection</b><p class="mut">Please check your internet connection.</p><button class="btn p" onclick="location.reload()">Try again</button></div>';} }
 }
-document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible')loadProducts();});
+document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible'){loadProducts();loadCoupons();}});
+setInterval(()=>{loadCoupons();},60000);
 // keep the bag etc. after every change
 $('app').addEventListener('click',()=>setTimeout(save,0));
 
@@ -449,6 +497,7 @@ async function placeOrder(){
 restore();
 $('view').innerHTML='<div style="padding:80px 24px;text-align:center" class="mut">Loading collection…</div>';
 loadProducts().then(()=>{if(P.length)render();});
+loadCoupons();
 }
 </script>
 </body>

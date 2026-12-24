@@ -288,3 +288,86 @@ export function validateCouponForUse(
     discountAmount: calculateCouponDiscount(coupon, numericSubtotal),
   };
 }
+
+export interface EvaluatedCouponOffer {
+  coupon: Coupon;
+  eligible: boolean;
+  discountAmount: number;
+  amountNeeded: number;
+  isBest: boolean;
+}
+
+/**
+ * Evaluates live Active coupons (in IST Asia/Kolkata) against a bag subtotal.
+ * - Excludes Disabled, Expired, and Scheduled coupons so customers only see live offers.
+ * - Supports optional maxDiscount defensively if present on a coupon object.
+ * - Returns eligible offers (highest savings first), locked active offers (closest minOrder first),
+ *   and the single best eligible coupon for "Apply Best Coupon".
+ */
+export function evaluateBagCoupons(
+  coupons: Coupon[],
+  subtotal: number,
+  nowMs = Date.now()
+): {
+  active: EvaluatedCouponOffer[];
+  eligible: EvaluatedCouponOffer[];
+  locked: EvaluatedCouponOffer[];
+  best: EvaluatedCouponOffer | null;
+} {
+  const safeSubtotal = Math.max(0, Number(subtotal) || 0);
+  const eligible: EvaluatedCouponOffer[] = [];
+  const locked: EvaluatedCouponOffer[] = [];
+
+  for (const raw of coupons || []) {
+    if (!raw || !raw.code) continue;
+    const status = getCouponStatus(raw, nowMs);
+    if (status !== 'Active') continue;
+
+    const normalized = withCouponStatus(raw, nowMs);
+    const minOrder = Math.max(0, Number(normalized.minOrderValue) || 0);
+    const amountNeeded = Math.max(0, minOrder - safeSubtotal);
+    const isEligible = safeSubtotal >= minOrder;
+    const rawDiscount = calculateCouponDiscount(normalized, safeSubtotal);
+    const maxCap = Number((normalized as Coupon & { maxDiscount?: number }).maxDiscount);
+    const discountAmount =
+      isEligible && Number.isFinite(maxCap) && maxCap > 0
+        ? Math.min(rawDiscount, maxCap)
+        : isEligible
+        ? rawDiscount
+        : 0;
+
+    const entry: EvaluatedCouponOffer = {
+      coupon: normalized,
+      eligible: isEligible,
+      discountAmount,
+      amountNeeded,
+      isBest: false,
+    };
+
+    if (isEligible) {
+      eligible.push(entry);
+    } else {
+      locked.push(entry);
+    }
+  }
+
+  eligible.sort((a, b) => {
+    if (b.discountAmount !== a.discountAmount) return b.discountAmount - a.discountAmount;
+    return (Number(a.coupon.minOrderValue) || 0) - (Number(b.coupon.minOrderValue) || 0);
+  });
+
+  locked.sort((a, b) => {
+    if (a.amountNeeded !== b.amountNeeded) return a.amountNeeded - b.amountNeeded;
+    return (Number(b.coupon.discountValue) || 0) - (Number(a.coupon.discountValue) || 0);
+  });
+
+  const best = eligible.length > 0 && eligible[0].discountAmount > 0 ? eligible[0] : null;
+  if (best) best.isBest = true;
+
+  return {
+    active: [...eligible, ...locked],
+    eligible,
+    locked,
+    best,
+  };
+}
