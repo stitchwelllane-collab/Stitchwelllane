@@ -14,6 +14,7 @@ interface InvoiceModalProps {
   order?: Order;
   customerEmail?: string;
   adminToken?: string;
+  enableBothDocs?: boolean;
   initialDoc?: PrintDocumentMode;
   onDownloadLabel?: () => Promise<void> | void;
   onDownloadBoth?: () => Promise<void> | void;
@@ -25,12 +26,13 @@ export const InvoiceModal: React.FC<InvoiceModalProps> = ({
   order,
   customerEmail,
   adminToken,
+  enableBothDocs = false,
   initialDoc = 'invoice',
   onDownloadLabel,
   onDownloadBoth,
   onClose,
 }) => {
-  const canShowLabel = Boolean(adminToken && order);
+  const canShowLabel = Boolean(order && (adminToken || enableBothDocs));
   const [activeDoc, setActiveDoc] = useState<PrintDocumentMode>(canShowLabel ? initialDoc : 'invoice');
   const [invoice, setInvoice] = useState<Invoice | null>(null);
   const [loading, setLoading] = useState(true);
@@ -198,12 +200,22 @@ export const InvoiceModal: React.FC<InvoiceModalProps> = ({
     setDownloading('label');
     try {
       const params = new URLSearchParams();
-      if (order.courierName?.trim()) params.set('courierName', order.courierName.trim());
-      if (order.trackingNumber?.trim()) params.set('awb', order.trackingNumber.trim());
-      if (order.serviceType) params.set('serviceType', order.serviceType);
+      if (adminToken) {
+        if (order.courierName?.trim()) params.set('courierName', order.courierName.trim());
+        if (order.trackingNumber?.trim()) params.set('awb', order.trackingNumber.trim());
+        if (order.serviceType) params.set('serviceType', order.serviceType);
+      } else if (customerEmail) {
+        params.set('email', customerEmail);
+      }
       params.set('_t', String(Date.now()));
-      const res = await fetch(`/api/admin/orders/${encodeURIComponent(order.id)}/label.pdf?${params.toString()}`, {
-        headers: { Authorization: `Bearer ${adminToken}`, 'Cache-Control': 'no-cache' },
+      const headers: Record<string, string> = { 'Cache-Control': 'no-cache' };
+      if (adminToken) headers['Authorization'] = `Bearer ${adminToken}`;
+      if (customerEmail) headers['X-Customer-Email'] = customerEmail;
+      const basePath = adminToken
+        ? `/api/admin/orders/${encodeURIComponent(order.id)}/label.pdf`
+        : `/api/orders/${encodeURIComponent(order.id)}/label.pdf`;
+      const res = await fetch(`${basePath}?${params.toString()}`, {
+        headers,
         cache: 'no-store',
       });
       if (!res.ok) {
@@ -240,12 +252,22 @@ export const InvoiceModal: React.FC<InvoiceModalProps> = ({
     setDownloading('both');
     try {
       const params = new URLSearchParams();
-      if (order.courierName?.trim()) params.set('courierName', order.courierName.trim());
-      if (order.trackingNumber?.trim()) params.set('awb', order.trackingNumber.trim());
-      if (order.serviceType) params.set('serviceType', order.serviceType);
+      if (adminToken) {
+        if (order.courierName?.trim()) params.set('courierName', order.courierName.trim());
+        if (order.trackingNumber?.trim()) params.set('awb', order.trackingNumber.trim());
+        if (order.serviceType) params.set('serviceType', order.serviceType);
+      } else if (customerEmail) {
+        params.set('email', customerEmail);
+      }
       params.set('_t', String(Date.now()));
-      const res = await fetch(`/api/admin/orders/${encodeURIComponent(order.id)}/documents.pdf?${params.toString()}`, {
-        headers: { Authorization: `Bearer ${adminToken}`, 'Cache-Control': 'no-cache' },
+      const headers: Record<string, string> = { 'Cache-Control': 'no-cache' };
+      if (adminToken) headers['Authorization'] = `Bearer ${adminToken}`;
+      if (customerEmail) headers['X-Customer-Email'] = customerEmail;
+      const basePath = adminToken
+        ? `/api/admin/orders/${encodeURIComponent(order.id)}/documents.pdf`
+        : `/api/orders/${encodeURIComponent(order.id)}/documents.pdf`;
+      const res = await fetch(`${basePath}?${params.toString()}`, {
+        headers,
         cache: 'no-store',
       });
       if (!res.ok) {

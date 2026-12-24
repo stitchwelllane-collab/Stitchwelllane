@@ -89,23 +89,29 @@ export const Checkout: React.FC = () => {
     });
   };
 
-  // Reliable PDF Invoice Downloader
+  // Reliable 2-Page PDF Downloader (Page 1: A4 Tax Invoice, Page 2: 4 × 6 Courier Label)
   const handleDownloadInvoicePdf = async (order: Order) => {
     setIsDownloadingPdf(true);
     try {
-      const url = `/api/orders/${encodeURIComponent(order.id)}/invoice/pdf?email=${encodeURIComponent(
+      const url = `/api/orders/${encodeURIComponent(order.id)}/documents.pdf?email=${encodeURIComponent(
         order.customer.email
-      )}`;
-      const res = await fetch(url);
+      )}&_t=${Date.now()}`;
+      const res = await fetch(url, {
+        headers: {
+          'X-Customer-Email': order.customer.email,
+          'Cache-Control': 'no-cache',
+        },
+        cache: 'no-store',
+      });
       if (!res.ok) {
-        throw new Error('Failed to download invoice PDF from server');
+        throw new Error('Failed to download invoice and courier label PDF from server');
       }
       const blob = await res.blob();
       const downloadUrl = window.URL.createObjectURL(blob);
       const link = document.createElement('a');
       link.href = downloadUrl;
       const cleanId = order.id.replace(/[^a-zA-Z0-9-]/g, '');
-      link.download = `StitchwellLane-Invoice-${cleanId}.pdf`;
+      link.download = `StitchwellLane-Invoice-And-Label-${cleanId}.pdf`;
       document.body.appendChild(link);
       link.click();
       document.body.removeChild(link);
@@ -544,24 +550,26 @@ export const Checkout: React.FC = () => {
             <p className="text-[#524E47]">Mobile: {lastPlacedOrder.shippingAddress.phone}</p>
           </div>
 
-          {/* Action Buttons (Requirement 2: Download Invoice (PDF), View Invoice, Continue Shopping) */}
+          {/* Action Buttons: Download Both Copies (PDF), View Both Copies, Continue Shopping */}
           <div className="pt-6 border-t border-[#E8E2D6] space-y-4">
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
               <button
                 onClick={() => handleDownloadInvoicePdf(lastPlacedOrder)}
                 disabled={isDownloadingPdf}
+                title="Download 2-page PDF: Page 1 A4 Tax Invoice, Page 2 4 × 6 Courier Label"
                 className="py-3.5 px-5 bg-[#181818] text-white hover:bg-[#2C2C2C] text-xs font-semibold uppercase tracking-wider rounded-lg shadow-sm flex items-center justify-center gap-2 transition-all cursor-pointer disabled:opacity-50"
               >
                 <Download className="w-4 h-4" />
-                <span>{isDownloadingPdf ? 'Generating PDF...' : 'Download Invoice (PDF)'}</span>
+                <span>{isDownloadingPdf ? 'Generating PDF...' : 'Download Both (PDF)'}</span>
               </button>
 
               <button
                 onClick={() => setShowInvoiceModal(true)}
+                title="Preview & print Tax Invoice (A4) and Courier Label (4 × 6)"
                 className="py-3.5 px-5 bg-[#8F774B] text-white hover:bg-[#7D663E] text-xs font-semibold uppercase tracking-wider rounded-lg shadow-sm flex items-center justify-center gap-2 transition-all cursor-pointer"
               >
                 <FileText className="w-4 h-4" />
-                <span>View Invoice</span>
+                <span>View Both Copies</span>
               </button>
 
               <button
@@ -592,7 +600,10 @@ export const Checkout: React.FC = () => {
           {showInvoiceModal && (
             <InvoiceModal
               orderId={lastPlacedOrder.id}
+              order={lastPlacedOrder}
               customerEmail={lastPlacedOrder.customer.email}
+              enableBothDocs
+              initialDoc="both"
               onClose={() => setShowInvoiceModal(false)}
             />
           )}

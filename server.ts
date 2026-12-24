@@ -3364,6 +3364,71 @@ export async function createApp(): Promise<express.Express> {
     }
   });
 
+  // Order-owner or Admin authorized: Single-order 4 × 6 in Courier Shipping Label PDF
+  app.get('/api/orders/:id/label.pdf', async (req, res) => {
+    try {
+      const order = store.orders.find((o) => o.id.toUpperCase() === req.params.id.toUpperCase());
+      if (!order) {
+        return res.status(404).json({ error: 'Order not found' });
+      }
+      if (!authorizeOrderAccess(req, order)) {
+        return res.status(401).json({
+          error: 'Unauthorized: You do not have permission to download this courier label PDF.',
+        });
+      }
+      const pdfBuffer = await generateCourierLabelPdfBuffer(orderForLabel(order));
+      const filename = `StitchwellLane-Courier-Label-${order.trackingNumber || order.id}.pdf`;
+      res.setHeader('Content-Type', 'application/pdf');
+      res.setHeader('Content-Disposition', `attachment; filename="${filename}"`);
+      res.setHeader('Content-Length', pdfBuffer.length);
+      res.setHeader('Cache-Control', 'private, no-store, no-cache, must-revalidate');
+      res.setHeader('Pragma', 'no-cache');
+      res.setHeader('Expires', '0');
+      res.send(pdfBuffer);
+    } catch (err: any) {
+      if (err instanceof MissingAwbError) {
+        return res.status(400).json({ error: err.message });
+      }
+      console.error('Order Label PDF Error:', err);
+      res.status(500).json({ error: 'Failed to generate courier label PDF', details: err.message });
+    }
+  });
+
+  // Order-owner or Admin authorized: 2-Page Combined PDF (Page 1: A4 Tax Invoice, Page 2: 4 × 6 Courier Label)
+  app.get('/api/orders/:id/documents.pdf', async (req, res) => {
+    try {
+      const order = store.orders.find((o) => o.id.toUpperCase() === req.params.id.toUpperCase());
+      if (!order) {
+        return res.status(404).json({ error: 'Order not found' });
+      }
+      if (!authorizeOrderAccess(req, order)) {
+        return res.status(401).json({
+          error: 'Unauthorized: You do not have permission to download this order documents PDF.',
+        });
+      }
+      const [invBuf, labelBuf] = await Promise.all([
+        generateInvoicePdfBuffer(buildInvoiceFromOrder(order)),
+        generateCourierLabelPdfBuffer(orderForLabel(order)),
+      ]);
+      const outBuf = await mergePdfBuffers([invBuf, labelBuf]);
+
+      const filename = `StitchwellLane-Invoice-And-Label-${order.id}.pdf`;
+      res.setHeader('Content-Type', 'application/pdf');
+      res.setHeader('Content-Disposition', `attachment; filename="${filename}"`);
+      res.setHeader('Content-Length', outBuf.length);
+      res.setHeader('Cache-Control', 'private, no-store, no-cache, must-revalidate');
+      res.setHeader('Pragma', 'no-cache');
+      res.setHeader('Expires', '0');
+      res.send(outBuf);
+    } catch (err: any) {
+      if (err instanceof MissingAwbError) {
+        return res.status(400).json({ error: err.message });
+      }
+      console.error('Order Combined PDF Error:', err);
+      res.status(500).json({ error: 'Failed to generate combined documents PDF', details: err.message });
+    }
+  });
+
   // Secure Order Tracking by Order ID + Contact (Email or Mobile Phone)
   app.post('/api/orders/track', (req, res) => {
     const { orderId, contact } = req.body;
