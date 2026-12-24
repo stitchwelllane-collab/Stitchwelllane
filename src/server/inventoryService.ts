@@ -12,6 +12,11 @@ import {
   Supplier,
 } from '../types.ts';
 import { getEffectiveGstRate } from '../data/tax.ts';
+import {
+  buildSkuPrefix,
+  normalizeSkuCode,
+  normalizeSupplierProductCode,
+} from '../utils/skuUtils.ts';
 
 export interface InventoryStoreLike {
   products: Product[];
@@ -147,6 +152,8 @@ const ADMIN_PRIVATE_PRODUCT_KEYS = [
   'suppliers',
   'supplierId',
   'supplierName',
+  'supplierProductCode',
+  'skuGenerationMode',
   'shopName',
   'marketLocation',
   'supplierMobile',
@@ -211,10 +218,73 @@ export class BatchVersionConflictError extends Error {
 }
 
 export function normalizeSku(value: string | undefined | null): string {
-  return String(value || '')
-    .trim()
-    .toUpperCase()
-    .replace(/\s+/g, '-');
+  return normalizeSkuCode(value);
+}
+
+export function ensureVariantIds(productId: string, sizes: ProductVariantSize[]): ProductVariantSize[] {
+  const shortId = String(productId || 'prod').replace(/[^a-zA-Z0-9]/g, '').slice(-8).toUpperCase() || 'PROD';
+  const seen = new Set<string>();
+  return sizes.map((s, idx) => {
+    const cleanSize = String(s.size || 'STD').trim();
+    const stock = Math.max(0, Math.round(Number(s.stock) || 0));
+    if (s.variantId && String(s.variantId).trim()) {
+      const existing = String(s.variantId).trim();
+      seen.add(existing);
+      return { ...s, size: cleanSize, stock, variantId: existing };
+    }
+    const sizeSlug = cleanSize.toUpperCase().replace(/[^A-Z0-9]+/g, '') || `SZ${idx + 1}`;
+    let candidate = `VAR-${shortId}-${sizeSlug}`;
+    let suffix = 2;
+    while (seen.has(candidate)) {
+      candidate = `VAR-${shortId}-${sizeSlug}-${suffix}`;
+      suffix += 1;
+    }
+    seen.add(candidate);
+    return { ...s, size: cleanSize, stock, variantId: candidate };
+  });
+}
+
+/**
+ * Generates a unique, sequential structured SKU in format SL-[GENDER]-[CATEGORY]-[SEQUENCE]
+ * e.g. SL-W-KS-0001, SL-W-KT-0002, SL-M-SH-0003, SL-W-SR-0004.
+ * Guaranteed unique against all existing products (sku & barcode) and purchase batches.
+ */
+export function generateStructuredSku(
+  products: Product[],
+  gender?: string | null,
+  category?: string | null,
+  batches: PurchaseBatch[] = []
+): string {
+  const prefix = buildSkuPrefix(gender, category);
+  const escaped = prefix.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  const rx = new RegExp(`^${escaped}(\\d+)$`);
+  let maxNum = 0;
+  const existing = new Set<string>();
+
+  const scan = (raw?: string) => {
+    const code = normalizeSku(raw);
+    if (!code) return;
+    existing.add(code);
+    const match = rx.exec(code);
+    if (match) {
+      const n = parseInt(match[1], 10);
+      if (Number.isFinite(n) && n > maxNum) maxNum = n;
+    }
+  };
+
+  for (const p of products) {
+    scan(p.sku);
+    scan(p.barcode);
+  }
+  for (const b of batches) {
+    scan(b.productCode);
+  }
+
+  let next = maxNum + 1;
+  while (existing.has(`${prefix}${String(next).padStart(4, '0')}`)) {
+    next += 1;
+  }
+  return `${prefix}${String(next).padStart(4, '0')}`;
 }
 
 export function totalProductStock(product: Product): number {
@@ -354,6 +424,7 @@ function adjustProductSizesStock(
 export interface CreatePurchaseBatchInput {
   productId: string;
   supplierId: string;
+  supplierProductCode?: string;
   purchaseDate?: string;
   quantityPurchased: number;
   purchasePrice: number;
@@ -400,6 +471,8 @@ export function createPurchaseBatch(
     productName: product.name,
     supplierId: supplier.id,
     supplierName: supplier.name,
+    supplierProductCode:
+      normalizeSupplierProductCode(input.supplierProductCode || product.supplierProductCode) || undefined,
     shopName: supplier.shopName,
     marketLocation: supplier.marketLocation,
     supplierCity: supplier.city,
@@ -987,6 +1060,9 @@ export function buildProductFinderResults(
     if (stockStatusFilter === 'in_stock' && availableStock <= LOW_STOCK_THRESHOLD) continue;
 
     if (q) {
+      const colorNames = Array.isArray(product.colors)
+        ? product.colors.map((c) => c?.name || '').filter(Boolean)
+        : [];
       const haystacks = [
         product.id,
         productCode,
@@ -995,8 +1071,11 @@ export function buildProductFinderResults(
         product.category,
         product.material,
         product.slug,
+        product.supplierName || '',
+        product.supplierProductCode || '',
+        ...colorNames,
         ...productSuppliers.flatMap((s) => [s.id, s.name, s.shopName, s.marketLocation, s.mobile, s.whatsapp || '', s.city]),
-        ...allBatches.flatMap((b) => [b.id, b.supplierName, b.shopName, b.marketLocation, b.supplierMobile]),
+        ...allBatches.flatMap((b) => [b.id, b.supplierName, b.supplierProductCode || '', b.shopName, b.marketLocation, b.supplierMobile]),
       ]
         .filter(Boolean)
         .map((x) => String(x).toLowerCase());

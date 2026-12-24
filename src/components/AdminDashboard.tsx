@@ -50,7 +50,8 @@ import {
 import { useShop } from '../context/ShopContext';
 import ProductEditor from './ProductEditor';
 import { BRAND_CONFIG } from '../data/brandConfig';
-import { CATEGORIES as CENTRAL_CATEGORIES, getCategoryLabel, getProductCategories, productMatchesCategory, productMatchesSearchQuery } from '../data/categories';
+import { CATEGORIES as CENTRAL_CATEGORIES, getCategoryLabel, getProductCategories, productMatchesCategory } from '../data/categories';
+import { matchesAdminProductSearch } from '../utils/skuUtils';
 import {
   Product,
   Order,
@@ -287,11 +288,13 @@ export const AdminDashboard: React.FC = () => {
   const [refundProcessing, setRefundProcessing] = useState(false);
 
   // Personal Product Code, Suppliers, Batches, Inventory Ledger & Reports State
+  const [adminProducts, setAdminProducts] = useState<Product[]>([]);
   const [suppliersList, setSuppliersList] = useState<Supplier[]>([]);
   const [batchesList, setBatchesList] = useState<PurchaseBatch[]>([]);
   const [stockMovements, setStockMovements] = useState<StockMovement[]>([]);
   const [inventorySubTab, setInventorySubTab] = useState<'stock' | 'batches' | 'ledger'>('stock');
   const [inventoryAlertFilter, setInventoryAlertFilter] = useState<'all' | 'low' | 'out'>('all');
+  const [inventorySearch, setInventorySearch] = useState('');
   const [movementModalProduct, setMovementModalProduct] = useState<Product | null>(null);
   const [movementForm, setMovementForm] = useState<{
     type: StockMovementType;
@@ -347,7 +350,7 @@ export const AdminDashboard: React.FC = () => {
     try {
       setLoading(true);
       const headers = { Authorization: `Bearer ${adminToken}` };
-      const [resStats, resOrders, resInquiries, resCustomers, resRzpConfig, resPayments, resSuppliers, resBatches, resInv, resBiz] = await Promise.all([
+      const [resStats, resOrders, resInquiries, resCustomers, resRzpConfig, resPayments, resSuppliers, resBatches, resInv, resBiz, resAdminProducts] = await Promise.all([
         fetch('/api/admin/stats', { headers }).then((r) => (r.ok ? r.json() : null)),
         fetch('/api/orders', { headers }).then((r) => (r.ok ? r.json() : [])),
         fetch('/api/contact', { headers }).then((r) => (r.ok ? r.json() : [])),
@@ -358,6 +361,7 @@ export const AdminDashboard: React.FC = () => {
         fetch('/api/admin/batches', { headers }).then((r) => (r.ok ? r.json() : [])),
         fetch('/api/admin/inventory/summary', { headers }).then((r) => (r.ok ? r.json() : null)),
         fetch('/api/admin/business-settings', { headers }).then((r) => (r.ok ? r.json() : null)),
+        fetch('/api/admin/products', { headers }).then((r) => (r.ok ? r.json() : [])),
       ]);
 
       if (resStats && !resStats.error) setStats(resStats);
@@ -366,6 +370,7 @@ export const AdminDashboard: React.FC = () => {
       if (Array.isArray(resCustomers)) setCustomers(resCustomers);
       if (Array.isArray(resSuppliers)) setSuppliersList(resSuppliers);
       if (Array.isArray(resBatches)) setBatchesList(resBatches);
+      if (Array.isArray(resAdminProducts) && resAdminProducts.length > 0) setAdminProducts(resAdminProducts);
       if (resInv && Array.isArray(resInv.movements)) setStockMovements(resInv.movements);
       if (resBiz && !resBiz.error && resBiz.storeName) setBusinessSettings(resBiz);
       setFinderRefreshKey((k) => k + 1);
@@ -1226,11 +1231,13 @@ export const AdminDashboard: React.FC = () => {
     }
   };
 
-  // Filtered Products
+  const catalogProducts = adminProducts.length > 0 ? adminProducts : products;
+
+  // Filtered Products (searches Internal SKU, Supplier Code, Product Name, Supplier Name, Category, Colour)
   const filteredProducts = useMemo(() => {
-    return products.filter((p) => {
+    return catalogProducts.filter((p) => {
       const matchSearch =
-        !productSearch || productMatchesSearchQuery(p, productSearch);
+        !productSearch || matchesAdminProductSearch(p, productSearch, suppliersList, batchesList);
 
       const matchCategory = productMatchesCategory(p, productCategoryFilter);
 
@@ -1242,7 +1249,7 @@ export const AdminDashboard: React.FC = () => {
 
       return matchSearch && matchCategory && matchStock;
     });
-  }, [products, productSearch, productCategoryFilter, productStockFilter]);
+  }, [catalogProducts, productSearch, productCategoryFilter, productStockFilter, suppliersList, batchesList]);
 
   const activeOrdersCount = useMemo(() => orders.filter((o) => !o.archivedAt).length, [orders]);
   const archivedOrdersCount = useMemo(() => orders.filter((o) => Boolean(o.archivedAt)).length, [orders]);
@@ -1796,7 +1803,7 @@ export const AdminDashboard: React.FC = () => {
                     Garment Catalog & Apparel Management
                   </h2>
                   <p className="text-xs text-[#666056] mt-0.5">
-                    Managing {filteredProducts.length} of {products.length} active collection items.
+                    Managing {filteredProducts.length} of {catalogProducts.length} active collection items.
                   </p>
                 </div>
                 <button
@@ -1819,7 +1826,7 @@ export const AdminDashboard: React.FC = () => {
                     type="text"
                     value={productSearch}
                     onChange={(e) => setProductSearch(e.target.value)}
-                    placeholder="Search by garment title, SKU, or textile..."
+                    placeholder="Search SKU, supplier code, name, supplier, category, colour..."
                     className="w-full pl-9 pr-3 py-2 text-xs border border-[#D5CBB9] rounded-lg bg-[#FAF8F5] focus:bg-white focus:outline-none focus:border-[#181818]"
                   />
                 </div>
@@ -1926,12 +1933,14 @@ export const AdminDashboard: React.FC = () => {
                             className="accent-[#3D4E41]"
                           />
                         </th>
-                        <th className="py-3 px-4">Garment</th>
+                        <th className="py-3 px-4">Product</th>
+                        <th className="py-3 px-4">Your SKU</th>
+                        <th className="py-3 px-4">Supplier</th>
+                        <th className="py-3 px-4">Supplier Code</th>
                         <th className="py-3 px-4">Category</th>
-                        <th className="py-3 px-4">Selling Price (₹)</th>
-                        <th className="py-3 px-4">Original MRP</th>
-                        <th className="py-3 px-4">Total Inventory</th>
-                        <th className="py-3 px-4">Sizes & Quantities</th>
+                        <th className="py-3 px-4">Price (₹)</th>
+                        <th className="py-3 px-4">Sizes</th>
+                        <th className="py-3 px-4">Total Stock</th>
                         <th className="py-3 px-4 text-right">Actions</th>
                       </tr>
                     </thead>
@@ -1939,6 +1948,15 @@ export const AdminDashboard: React.FC = () => {
                       {filteredProducts.map((p) => {
                         const totalStock = p.sizes.reduce((acc, s) => acc + s.stock, 0);
                         const isChecked = selectedProductIds.includes(p.id);
+                        const displaySupplier =
+                          p.supplierName ||
+                          suppliersList.find((s) => s.id === p.supplierId)?.name ||
+                          batchesList.find((b) => b.productId === p.id)?.supplierName ||
+                          '';
+                        const displaySupplierCode =
+                          p.supplierProductCode ||
+                          batchesList.find((b) => b.productId === p.id && b.supplierProductCode)?.supplierProductCode ||
+                          '';
                         return (
                           <tr key={p.id} className="hover:bg-[#FAF8F5] transition-colors">
                             <td className="py-3 px-3">
@@ -1965,9 +1983,30 @@ export const AdminDashboard: React.FC = () => {
                                 />
                                 <div>
                                   <p className="font-semibold text-[#181818]">{p.name}</p>
-                                  <span className="text-[10px] font-mono text-[#888073]">{p.sku}</span>
+                                  {Array.isArray(p.colors) && p.colors.length > 0 && (
+                                    <p className="text-[10px] text-[#736E66] mt-0.5">
+                                      {p.colors.map((c) => c.name).filter(Boolean).join(', ')}
+                                    </p>
+                                  )}
                                 </div>
                               </div>
+                            </td>
+                            <td className="py-3 px-4 whitespace-nowrap">
+                              <span className="font-mono text-[11px] font-bold px-2 py-0.5 rounded bg-[#FAF8F5] border border-[#D5CBB9] text-[#181818]">
+                                {p.sku}
+                              </span>
+                            </td>
+                            <td className="py-3 px-4 text-[#524E47] whitespace-nowrap">
+                              {displaySupplier || <span className="text-[#B8B0A4]">—</span>}
+                            </td>
+                            <td className="py-3 px-4 whitespace-nowrap">
+                              {displaySupplierCode ? (
+                                <span className="font-mono text-[11px] font-semibold px-2 py-0.5 rounded bg-[#F5EFE2] border border-[#D5B778]/50 text-[#6F5A32]">
+                                  {displaySupplierCode}
+                                </span>
+                              ) : (
+                                <span className="text-[#B8B0A4]">—</span>
+                              )}
                             </td>
                             <td className="py-3 px-4 text-[#524E47]">
                               <div className="flex flex-wrap gap-1">
@@ -1985,13 +2024,22 @@ export const AdminDashboard: React.FC = () => {
                                 ))}
                               </div>
                             </td>
-                            <td className="py-3 px-4 font-bold tabular-nums text-[#181818]">
-                              ₹{p.price.toLocaleString('en-IN')}
-                            </td>
-                            <td className="py-3 px-4 text-[#888073] line-through font-mono">
-                              ₹{p.originalPrice.toLocaleString('en-IN')}
+                            <td className="py-3 px-4 whitespace-nowrap">
+                              <div className="font-bold tabular-nums text-[#181818]">
+                                ₹{p.price.toLocaleString('en-IN')}
+                              </div>
+                              {p.originalPrice > p.price && (
+                                <div className="text-[10px] text-[#888073] line-through font-mono">
+                                  ₹{p.originalPrice.toLocaleString('en-IN')}
+                                </div>
+                              )}
                             </td>
                             <td className="py-3 px-4">
+                              <span className="text-[10px] text-[#736E66] font-mono">
+                                {p.sizes.map((s) => `${s.size}:${s.stock}`).join('  ')}
+                              </span>
+                            </td>
+                            <td className="py-3 px-4 whitespace-nowrap">
                               <span
                                 className={`px-2 py-0.5 rounded text-[10px] font-bold ${
                                   totalStock === 0
@@ -2002,11 +2050,6 @@ export const AdminDashboard: React.FC = () => {
                                 }`}
                               >
                                 {totalStock} units
-                              </span>
-                            </td>
-                            <td className="py-3 px-4">
-                              <span className="text-[10px] text-[#736E66] font-mono">
-                                {p.sizes.map((s) => `${s.size}:${s.stock}`).join('  ')}
                               </span>
                             </td>
                             <td className="py-3 px-4 text-right">
@@ -2105,7 +2148,7 @@ export const AdminDashboard: React.FC = () => {
           {adminTab === 'suppliers' && adminToken && (
             <SuppliersTab
               adminToken={adminToken}
-              products={products}
+              products={catalogProducts}
               suppliers={suppliersList}
               batches={batchesList}
               preselectedBatchProductId={preselectedBatchProductId}
@@ -2252,52 +2295,67 @@ export const AdminDashboard: React.FC = () => {
               {/* Low Stock & Out of Stock Alert Filter Bar */}
               {inventorySubTab === 'stock' && (
                 <>
-                  <div className="flex flex-wrap items-center gap-2">
-                    {[
-                      ['all', `All Products (${products.length})`],
-                      [
-                        'low',
-                        `Low Stock (${products.filter((p) => {
-                          const s = p.sizes.reduce((a, x) => a + x.stock, 0);
-                          return s > 0 && s <= 5;
-                        }).length})`,
-                      ],
-                      [
-                        'out',
-                        `Out of Stock (${products.filter((p) => p.sizes.reduce((a, x) => a + x.stock, 0) <= 0).length})`,
-                      ],
-                    ].map(([k, lbl]) => (
-                      <button
-                        key={k}
-                        type="button"
-                        onClick={() => setInventoryAlertFilter(k as any)}
-                        className={`px-3 py-1.5 rounded-full text-xs font-semibold border ${
-                          inventoryAlertFilter === k
-                            ? 'bg-[#7A3E36] text-white border-[#7A3E36]'
-                            : 'bg-white text-[#524E47] border-[#D5CBB9] hover:bg-[#FAF8F5]'
-                        }`}
-                      >
-                        {lbl}
-                      </button>
-                    ))}
+                  <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                    <div className="flex flex-wrap items-center gap-2">
+                      {[
+                        ['all', `All Products (${catalogProducts.length})`],
+                        [
+                          'low',
+                          `Low Stock (${catalogProducts.filter((p) => {
+                            const s = p.sizes.reduce((a, x) => a + x.stock, 0);
+                            return s > 0 && s <= 5;
+                          }).length})`,
+                        ],
+                        [
+                          'out',
+                          `Out of Stock (${catalogProducts.filter((p) => p.sizes.reduce((a, x) => a + x.stock, 0) <= 0).length})`,
+                        ],
+                      ].map(([k, lbl]) => (
+                        <button
+                          key={k}
+                          type="button"
+                          onClick={() => setInventoryAlertFilter(k as any)}
+                          className={`px-3 py-1.5 rounded-full text-xs font-semibold border ${
+                            inventoryAlertFilter === k
+                              ? 'bg-[#7A3E36] text-white border-[#7A3E36]'
+                              : 'bg-white text-[#524E47] border-[#D5CBB9] hover:bg-[#FAF8F5]'
+                          }`}
+                        >
+                          {lbl}
+                        </button>
+                      ))}
+                    </div>
+                    <div className="relative w-full sm:w-80">
+                      <Search className="w-4 h-4 text-[#888073] absolute left-3 top-1/2 -translate-y-1/2" />
+                      <input
+                        type="text"
+                        value={inventorySearch}
+                        onChange={(e) => setInventorySearch(e.target.value)}
+                        placeholder="Search SKU, supplier code, name, supplier, colour..."
+                        className="w-full pl-9 pr-3 py-2 text-xs border border-[#D5CBB9] rounded-lg bg-white focus:outline-none focus:border-[#181818]"
+                      />
+                    </div>
                   </div>
 
                   <div className="bg-white rounded-xl border border-[#E8E2D6] shadow-xs overflow-x-auto">
                     <table className="w-full text-xs text-left">
                       <thead className="bg-[#FAF8F5] text-[#524E47] uppercase tracking-wider border-b border-[#E8E2D6]">
                         <tr>
-                          <th className="py-3 px-4">Garment</th>
+                          <th className="py-3 px-4">Garment &amp; Codes</th>
                           <th className="py-3 px-4">Total Stock</th>
                           <th className="py-3 px-4">Size Breakdown</th>
                           <th className="py-3 px-4 text-right">Actions</th>
                         </tr>
                       </thead>
                       <tbody className="divide-y divide-[#EFE9DF]">
-                        {products
+                        {catalogProducts
                           .filter((p) => {
                             const totalStock = p.sizes.reduce((acc, s) => acc + s.stock, 0);
-                            if (inventoryAlertFilter === 'low') return totalStock > 0 && totalStock <= 5;
-                            if (inventoryAlertFilter === 'out') return totalStock <= 0;
+                            if (inventoryAlertFilter === 'low' && (totalStock <= 0 || totalStock > 5)) return false;
+                            if (inventoryAlertFilter === 'out' && totalStock > 0) return false;
+                            if (inventorySearch && !matchesAdminProductSearch(p, inventorySearch, suppliersList, batchesList)) {
+                              return false;
+                            }
                             return true;
                           })
                           .map((p) => {
@@ -2306,7 +2364,17 @@ export const AdminDashboard: React.FC = () => {
                               <tr key={p.id} className="hover:bg-[#FAF8F5]">
                                 <td className="py-3 px-4">
                                   <span className="font-semibold block text-[#181818]">{p.name}</span>
-                                  <span className="text-[10px] font-mono text-[#7A3E36] font-bold">{p.sku}</span>
+                                  <div className="flex flex-wrap items-center gap-1.5 mt-0.5">
+                                    <span className="text-[10px] font-mono text-[#7A3E36] font-bold">{p.sku}</span>
+                                    {p.supplierProductCode && (
+                                      <span className="text-[10px] font-mono px-1.5 py-0.5 rounded bg-[#F5EFE2] text-[#6F5A32]">
+                                        Sup: {p.supplierProductCode}
+                                      </span>
+                                    )}
+                                    {p.supplierName && (
+                                      <span className="text-[10px] text-[#736E66]">· {p.supplierName}</span>
+                                    )}
+                                  </div>
                                 </td>
                                 <td className="py-3 px-4">
                                   <span
@@ -2360,48 +2428,87 @@ export const AdminDashboard: React.FC = () => {
               )}
 
               {inventorySubTab === 'batches' && (
-                <div className="bg-white rounded-xl border border-[#E8E2D6] shadow-xs overflow-x-auto">
-                  <table className="w-full text-xs text-left">
-                    <thead className="bg-[#FAF8F5] text-[#524E47] uppercase border-b border-[#E8E2D6]">
-                      <tr>
-                        <th className="py-3 px-4">Batch ID</th>
-                        <th className="py-3 px-4">Date</th>
-                        <th className="py-3 px-4">SKU & Product</th>
-                        <th className="py-3 px-4">Supplier / Shop</th>
-                        <th className="py-3 px-4 text-right">Purchased</th>
-                        <th className="py-3 px-4 text-right">Remaining</th>
-                        <th className="py-3 px-4 text-right">Landed / Pc</th>
-                      </tr>
-                    </thead>
-                    <tbody className="divide-y divide-[#EFE9DF]">
-                      {batchesList.length === 0 ? (
+                <div className="space-y-3">
+                  <div className="relative w-full sm:w-80">
+                    <Search className="w-4 h-4 text-[#888073] absolute left-3 top-1/2 -translate-y-1/2" />
+                    <input
+                      type="text"
+                      value={inventorySearch}
+                      onChange={(e) => setInventorySearch(e.target.value)}
+                      placeholder="Search batches by SKU, supplier code, product, supplier..."
+                      className="w-full pl-9 pr-3 py-2 text-xs border border-[#D5CBB9] rounded-lg bg-white focus:outline-none focus:border-[#181818]"
+                    />
+                  </div>
+                  <div className="bg-white rounded-xl border border-[#E8E2D6] shadow-xs overflow-x-auto">
+                    <table className="w-full text-xs text-left">
+                      <thead className="bg-[#FAF8F5] text-[#524E47] uppercase border-b border-[#E8E2D6]">
                         <tr>
-                          <td colSpan={7} className="py-8 text-center text-[#736E66]">
-                            No purchase batches recorded yet. Use Suppliers & Batches to add a batch.
-                          </td>
+                          <th className="py-3 px-4">Batch ID</th>
+                          <th className="py-3 px-4">Date</th>
+                          <th className="py-3 px-4">SKU, Supplier Code &amp; Product</th>
+                          <th className="py-3 px-4">Supplier / Shop</th>
+                          <th className="py-3 px-4 text-right">Purchased</th>
+                          <th className="py-3 px-4 text-right">Remaining</th>
+                          <th className="py-3 px-4 text-right">Landed / Pc</th>
                         </tr>
-                      ) : (
-                        batchesList.map((b) => (
-                          <tr key={b.id} className="hover:bg-[#FAF8F5]">
-                            <td className="py-3 px-4 font-mono font-bold">{b.id}</td>
-                            <td className="py-3 px-4">{b.purchaseDate}</td>
-                            <td className="py-3 px-4">
-                              <span className="font-mono font-bold text-[#7A3E36]">{b.productCode}</span>{' '}
-                              {b.productName}
-                            </td>
-                            <td className="py-3 px-4">
-                              {b.supplierName} · <span className="text-[#736E66]">{b.shopName}</span>
-                            </td>
-                            <td className="py-3 px-4 text-right tabular-nums">{b.quantityPurchased}</td>
-                            <td className="py-3 px-4 text-right font-bold tabular-nums">{b.remainingQuantity}</td>
-                            <td className="py-3 px-4 text-right tabular-nums">
-                              ₹{Math.round(b.landedCostPerUnit).toLocaleString('en-IN')}
-                            </td>
-                          </tr>
-                        ))
-                      )}
-                    </tbody>
-                  </table>
+                      </thead>
+                      <tbody className="divide-y divide-[#EFE9DF]">
+                        {(() => {
+                          const q = inventorySearch.trim().toLowerCase();
+                          const shownBatches = !q
+                            ? batchesList
+                            : batchesList.filter((b) => {
+                                const prod = catalogProducts.find((p) => p.id === b.productId);
+                                return (
+                                  [b.id, b.productCode, b.productName, b.supplierName, b.supplierProductCode || '', b.shopName]
+                                    .join(' ')
+                                    .toLowerCase()
+                                    .includes(q) ||
+                                  (prod ? matchesAdminProductSearch(prod, q, suppliersList, batchesList) : false)
+                                );
+                              });
+                          if (shownBatches.length === 0) {
+                            return (
+                              <tr>
+                                <td colSpan={7} className="py-8 text-center text-[#736E66]">
+                                  {batchesList.length === 0
+                                    ? 'No purchase batches recorded yet. Use Suppliers & Batches to add a batch.'
+                                    : 'No purchase batches match your search.'}
+                                </td>
+                              </tr>
+                            );
+                          }
+                          return shownBatches.map((b) => {
+                            const supCode =
+                              b.supplierProductCode || catalogProducts.find((p) => p.id === b.productId)?.supplierProductCode;
+                            return (
+                              <tr key={b.id} className="hover:bg-[#FAF8F5]">
+                                <td className="py-3 px-4 font-mono font-bold">{b.id}</td>
+                                <td className="py-3 px-4">{b.purchaseDate}</td>
+                                <td className="py-3 px-4">
+                                  <span className="font-mono font-bold text-[#7A3E36]">{b.productCode}</span>{' '}
+                                  {supCode && (
+                                    <span className="font-mono text-[10px] px-1.5 py-0.5 rounded bg-[#F5EFE2] text-[#6F5A32] mr-1">
+                                      {supCode}
+                                    </span>
+                                  )}
+                                  {b.productName}
+                                </td>
+                                <td className="py-3 px-4">
+                                  {b.supplierName} · <span className="text-[#736E66]">{b.shopName}</span>
+                                </td>
+                                <td className="py-3 px-4 text-right tabular-nums">{b.quantityPurchased}</td>
+                                <td className="py-3 px-4 text-right font-bold tabular-nums">{b.remainingQuantity}</td>
+                                <td className="py-3 px-4 text-right tabular-nums">
+                                  ₹{Math.round(b.landedCostPerUnit).toLocaleString('en-IN')}
+                                </td>
+                              </tr>
+                            );
+                          });
+                        })()}
+                      </tbody>
+                    </table>
+                  </div>
                 </div>
               )}
 

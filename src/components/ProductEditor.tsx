@@ -4,6 +4,7 @@ import { Product, ProductVariantColor, ProductVariantSize, Supplier } from '../t
 import { BarcodeModal } from './admin/BarcodeModal';
 import { CATEGORIES as CENTRAL_CATEGORIES, getDefaultGenderForCategory, normalizeProductCategories } from '../data/categories';
 import type { HsnSuggestionResult } from '../data/hsnGst';
+import { buildSkuPrefix, normalizeSupplierProductCode } from '../utils/skuUtils';
 
 interface Props {
   product: Product | null; // null = new product
@@ -57,8 +58,16 @@ const slugify = (s: string) => s.toLowerCase().replace(/[^a-z0-9]+/g, '-').repla
 export default function ProductEditor({ product, token, suppliers = [], onCancel, onSaved }: Props) {
   const isEdit = Boolean(product);
   const [name, setName] = useState(product?.name || '');
+  const [skuMode, setSkuMode] = useState<'auto' | 'manual'>(
+    product ? (product.skuGenerationMode || 'manual') : 'auto'
+  );
   const [sku, setSku] = useState(product?.sku || '');
   const [barcode, setBarcode] = useState(product?.barcode || product?.sku || '');
+  // Admin-private supplier linkage & original supplier code (always separate from internal SKU)
+  const [supplierId, setSupplierId] = useState(product?.supplierId || '');
+  const [supplierName, setSupplierName] = useState(product?.supplierName || '');
+  const [customSupplierMode, setCustomSupplierMode] = useState(Boolean(!product?.supplierId && product?.supplierName));
+  const [supplierProductCode, setSupplierProductCode] = useState(product?.supplierProductCode || '');
   const [gstRatePercent, setGstRatePercent] = useState(
     product?.gstRatePercent !== undefined && product?.gstRatePercent !== null ? String(product.gstRatePercent) : ''
   );
@@ -127,10 +136,14 @@ export default function ProductEditor({ product, token, suppliers = [], onCancel
   const [error, setError] = useState('');
   const fileRef = useRef<HTMLInputElement>(null);
 
-  const fetchNextSku = async () => {
+  const fetchNextSku = async (overrideGender?: string, overrideCategory?: string) => {
     if (!token) return;
     try {
-      const res = await fetch('/api/admin/sku/next', {
+      const params = new URLSearchParams({
+        gender: overrideGender || gender,
+        category: overrideCategory || category,
+      });
+      const res = await fetch(`/api/admin/sku/next?${params.toString()}`, {
         headers: { Authorization: `Bearer ${token}` },
       });
       const data = await res.json();
@@ -146,10 +159,10 @@ export default function ProductEditor({ product, token, suppliers = [], onCancel
   };
 
   useEffect(() => {
-    if (!isEdit && !sku && token) {
-      fetchNextSku();
+    if (!isEdit && skuMode === 'auto' && token) {
+      fetchNextSku(gender, category);
     }
-  }, [isEdit, token]);
+  }, [isEdit, skuMode, gender, category, token]);
 
   useEffect(() => {
     const clean = sku.trim().toUpperCase();
@@ -223,16 +236,23 @@ export default function ProductEditor({ product, token, suppliers = [], onCancel
     if (!cleanColors.length) return setError('Add at least one colour name.');
     const cleanSizes = sizes
       .filter((s) => s.size.trim())
-      .map((s) => ({ size: s.size.trim(), stock: Math.max(0, Math.round(Number(s.stock) || 0)) }));
+      .map((s) => ({
+        size: s.size.trim(),
+        stock: Math.max(0, Math.round(Number(s.stock) || 0)),
+        ...(s.variantId ? { variantId: s.variantId } : {}),
+      }));
     if (!cleanSizes.length) return setError('Add at least one size.');
     if (!token) return setError('Your admin session expired. Please log in again.');
-    if (skuStatus === 'taken') return setError(`Product code "${sku.trim().toUpperCase()}" is already used by "${skuConflictName}".`);
+    if (skuMode === 'manual' && !sku.trim()) return setError('Enter a unique manual SKU or switch to Automatic SKU generation.');
+    if (skuStatus === 'taken' && (skuMode === 'manual' || isEdit)) return setError(`Product code "${sku.trim().toUpperCase()}" is already used by "${skuConflictName}".`);
     if (recordBatch && (!batchSupplierId || !batchBuyPrice)) {
       return setError('Please select a supplier and enter Purchase Price to record the supplier batch.');
     }
 
     const finalSku = sku.trim().toUpperCase();
     const finalBarcode = barcode.trim().toUpperCase() || finalSku;
+    const cleanSupplierCode = normalizeSupplierProductCode(supplierProductCode);
+    const cleanSupplierName = supplierName.trim();
     const cleanHsn = hsnCode.trim();
     if (cleanHsn && !/^\d{4,8}$/.test(cleanHsn)) {
       return setError('HSN Code must be 4 to 8 digits (or leave blank).');
@@ -241,6 +261,10 @@ export default function ProductEditor({ product, token, suppliers = [], onCancel
     const payload: Record<string, any> = {
       name: name.trim(),
       sku: finalSku,
+      skuGenerationMode: skuMode,
+      supplierId: supplierId || '',
+      supplierName: cleanSupplierName,
+      supplierProductCode: cleanSupplierCode,
       barcode: finalBarcode,
       gstRatePercent:
         gstRatePercent.trim() !== '' && Number.isFinite(Number(gstRatePercent))
@@ -297,6 +321,7 @@ export default function ProductEditor({ product, token, suppliers = [], onCancel
           body: JSON.stringify({
             productId: data.id,
             supplierId: batchSupplierId,
+            supplierProductCode: cleanSupplierCode || undefined,
             purchaseDate: batchDate,
             quantityPurchased: Math.max(1, totalBatchQty),
             purchasePrice: Number(batchBuyPrice) || 0,
@@ -566,17 +591,39 @@ export default function ProductEditor({ product, token, suppliers = [], onCancel
                 </select>
               </div>
             </div>
-            <div>
-              <div className="flex items-center justify-between mb-1">
-                <label className="font-semibold text-[#524E47]">Unique Product Code (SKU) *</label>
+            <div className="sm:col-span-2 rounded-xl border border-[#E8E2D6] bg-[#FAF8F5] p-4 space-y-3">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <label className="font-semibold text-[#181818] block">SKU Generation Method &amp; Your Unique Product SKU *</label>
+                  <p className="text-[11px] text-[#736E66]">
+                    Format: <span className="font-mono font-semibold text-[#8F774B]">SL-[GENDER]-[CATEGORY]-[SEQUENCE]</span> (next prefix:{' '}
+                    <span className="font-mono">{buildSkuPrefix(gender, category)}####</span>). One parent SKU per product — size stock stays grouped below.
+                  </p>
+                </div>
                 <div className="flex items-center gap-2">
-                  <button
-                    type="button"
-                    onClick={fetchNextSku}
-                    className="inline-flex items-center gap-1 text-[11px] font-semibold text-[#3D4E41] hover:underline"
-                  >
-                    <RefreshCw className="w-3 h-3" /> Auto SWL
-                  </button>
+                  <div className="inline-flex rounded-lg border border-[#D5CBB9] bg-white p-0.5 text-[11px]">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setSkuMode('auto');
+                        if (!isEdit) fetchNextSku(gender, category);
+                      }}
+                      className={`px-2.5 py-1 rounded-md font-semibold cursor-pointer ${
+                        skuMode === 'auto' ? 'bg-[#181818] text-[#D5B778]' : 'text-[#524E47] hover:bg-[#FAF8F5]'
+                      }`}
+                    >
+                      Automatic
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setSkuMode('manual')}
+                      className={`px-2.5 py-1 rounded-md font-semibold cursor-pointer ${
+                        skuMode === 'manual' ? 'bg-[#181818] text-[#D5B778]' : 'text-[#524E47] hover:bg-[#FAF8F5]'
+                      }`}
+                    >
+                      Manual
+                    </button>
+                  </div>
                   {sku.trim() && (
                     <button
                       type="button"
@@ -588,20 +635,103 @@ export default function ProductEditor({ product, token, suppliers = [], onCancel
                   )}
                 </div>
               </div>
-              <input
-                value={sku}
-                onChange={(e) => setSku(e.target.value.toUpperCase())}
-                placeholder="SWL-001"
-                className={`${input} font-mono uppercase`}
-              />
+
+              <div className="flex gap-2">
+                <input
+                  value={sku}
+                  onChange={(e) => {
+                    if (skuMode === 'manual' || isEdit) {
+                      setSku(e.target.value.toUpperCase());
+                    }
+                  }}
+                  readOnly={skuMode === 'auto' && !isEdit}
+                  placeholder={skuMode === 'auto' ? `${buildSkuPrefix(gender, category)}0001` : 'Enter custom SKU e.g. SL-W-KS-0001'}
+                  className={`${input} font-mono uppercase ${skuMode === 'auto' && !isEdit ? 'bg-[#F3EFE8] text-[#181818] font-bold' : 'bg-white'}`}
+                />
+                {skuMode === 'auto' && (
+                  <button
+                    type="button"
+                    onClick={() => fetchNextSku(gender, category)}
+                    className="px-3.5 py-2 rounded-lg border border-[#D5CBB9] bg-white hover:bg-[#F3EFE8] inline-flex items-center gap-1.5 text-xs font-semibold text-[#3D4E41] whitespace-nowrap cursor-pointer"
+                    title="Generate next available sequential SKU"
+                  >
+                    <RefreshCw className="w-3.5 h-3.5" /> Refresh
+                  </button>
+                )}
+              </div>
+              {isEdit && (
+                <p className="text-[11px] text-[#736E66]">
+                  Existing SKU is preserved automatically unless you manually change it.
+                </p>
+              )}
               {skuStatus === 'available' && (
-                <p className="text-[11px] text-emerald-700 mt-1">Unique SKU available</p>
+                <p className="text-[11px] text-emerald-700 font-medium">Unique SKU available</p>
               )}
               {skuStatus === 'taken' && (
-                <p className="text-[11px] text-red-600 mt-1 font-semibold">
+                <p className="text-[11px] text-red-600 font-semibold">
                   Already assigned to "{skuConflictName}"
                 </p>
               )}
+
+              {/* Separate Admin-Private Supplier Identification */}
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-3 border-t border-[#E8E2D6]">
+                <div>
+                  <label className="block mb-1 font-semibold text-[#524E47] text-xs">
+                    Supplier Name <span className="font-normal text-[#736E66]">(Private · Admin Only)</span>
+                  </label>
+                  <select
+                    value={customSupplierMode ? '__custom__' : supplierId}
+                    onChange={(e) => {
+                      const val = e.target.value;
+                      if (!val) {
+                        setCustomSupplierMode(false);
+                        setSupplierId('');
+                        setSupplierName('');
+                      } else if (val === '__custom__') {
+                        setCustomSupplierMode(true);
+                        setSupplierId('');
+                      } else {
+                        const found = suppliers.find((s) => s.id === val);
+                        setCustomSupplierMode(false);
+                        setSupplierId(val);
+                        setSupplierName(found?.name || '');
+                        if (!batchSupplierId) setBatchSupplierId(val);
+                      }
+                    }}
+                    className={`${input} bg-white`}
+                  >
+                    <option value="">Select supplier (optional)</option>
+                    {suppliers.map((s) => (
+                      <option key={s.id} value={s.id}>
+                        {s.name} — {s.shopName} ({s.city})
+                      </option>
+                    ))}
+                    <option value="__custom__">+ Enter custom supplier name</option>
+                  </select>
+                  {(customSupplierMode || suppliers.length === 0) && (
+                    <input
+                      value={supplierName}
+                      onChange={(e) => setSupplierName(e.target.value)}
+                      placeholder="Type supplier name (e.g. Supplier A)"
+                      className={`${input} bg-white mt-2`}
+                    />
+                  )}
+                </div>
+                <div>
+                  <label className="block mb-1 font-semibold text-[#524E47] text-xs">
+                    Supplier Original Product Code <span className="font-normal text-[#736E66]">(Private · Admin Only)</span>
+                  </label>
+                  <input
+                    value={supplierProductCode}
+                    onChange={(e) => setSupplierProductCode(e.target.value.toUpperCase())}
+                    placeholder="e.g. DB-51, US-1831, DY-3"
+                    className={`${input} bg-white font-mono uppercase`}
+                  />
+                  <p className="text-[10px] text-[#736E66] mt-1">
+                    Always stored separately from your internal SKU and hidden from customers.
+                  </p>
+                </div>
+              </div>
             </div>
             <div>
               <div className="flex flex-wrap items-center justify-between gap-2 mb-1">

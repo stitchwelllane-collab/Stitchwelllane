@@ -1,5 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Product, PurchaseBatch, Supplier } from '../../types';
+import { matchesAdminProductSearch, normalizeSupplierProductCode } from '../../utils/skuUtils';
 import {
   Store,
   Plus,
@@ -57,6 +58,7 @@ export const SuppliersTab: React.FC<SuppliersTabProps> = ({
 }) => {
   const [subView, setSubView] = useState<'suppliers' | 'batches'>('suppliers');
   const [search, setSearch] = useState('');
+  const [batchSearch, setBatchSearch] = useState('');
   const [selectedSupplierId, setSelectedSupplierId] = useState<string>('');
   const [showSupplierModal, setShowSupplierModal] = useState(false);
   const [editingSupplier, setEditingSupplier] = useState<EnrichedSupplier | null>(null);
@@ -66,6 +68,7 @@ export const SuppliersTab: React.FC<SuppliersTabProps> = ({
   const [batchForm, setBatchForm] = useState({
     productId: '',
     supplierId: '',
+    supplierProductCode: '',
     purchaseDate: new Date().toISOString().slice(0, 10),
     quantityPurchased: '10',
     purchasePrice: '',
@@ -270,13 +273,52 @@ export const SuppliersTab: React.FC<SuppliersTabProps> = ({
   const filteredSuppliers = useMemo(() => {
     const q = search.trim().toLowerCase();
     if (!q) return suppliers;
-    return suppliers.filter((s) =>
-      [s.id, s.name, s.shopName, s.marketLocation, s.mobile, s.city, s.gstNumber || '']
+    return suppliers.filter((s) => {
+      const directMatch = [s.id, s.name, s.shopName, s.marketLocation, s.mobile, s.city, s.gstNumber || '']
         .join(' ')
         .toLowerCase()
-        .includes(q)
-    );
-  }, [suppliers, search]);
+        .includes(q);
+      if (directMatch) return true;
+      // Also match suppliers whose linked products/batches match SKU, supplier code, name, category, or colour
+      const linkedBatches = localBatches.filter((b) => b.supplierId === s.id);
+      if (
+        linkedBatches.some((b) => {
+          const prod = products.find((p) => p.id === b.productId);
+          return (
+            [b.productCode, b.productName, b.supplierProductCode || ''].join(' ').toLowerCase().includes(q) ||
+            (prod ? matchesAdminProductSearch(prod, q, suppliers, localBatches) : false)
+          );
+        })
+      ) {
+        return true;
+      }
+      return products.some((p) => p.supplierId === s.id && matchesAdminProductSearch(p, q, suppliers, localBatches));
+    });
+  }, [suppliers, search, localBatches, products]);
+
+  const filteredBatches = useMemo(() => {
+    const q = batchSearch.trim().toLowerCase();
+    if (!q) return localBatches;
+    return localBatches.filter((b) => {
+      const prod = products.find((p) => p.id === b.productId);
+      const basicMatch = [
+        b.id,
+        b.productCode,
+        b.productName,
+        b.supplierName,
+        b.supplierProductCode || '',
+        b.shopName,
+        b.marketLocation,
+        b.supplierCity,
+        b.notes || '',
+      ]
+        .join(' ')
+        .toLowerCase()
+        .includes(q);
+      if (basicMatch) return true;
+      return prod ? matchesAdminProductSearch(prod, q, suppliers, localBatches) : false;
+    });
+  }, [localBatches, batchSearch, products, suppliers]);
 
   const activeSupplier = useMemo(
     () =>
@@ -378,6 +420,7 @@ export const SuppliersTab: React.FC<SuppliersTabProps> = ({
         body: JSON.stringify({
           productId: batchForm.productId,
           supplierId: batchForm.supplierId,
+          supplierProductCode: normalizeSupplierProductCode(batchForm.supplierProductCode) || undefined,
           purchaseDate: batchForm.purchaseDate,
           quantityPurchased: Number(batchForm.quantityPurchased),
           purchasePrice: Number(batchForm.purchasePrice),
@@ -483,7 +526,7 @@ export const SuppliersTab: React.FC<SuppliersTabProps> = ({
                 type="text"
                 value={search}
                 onChange={(e) => setSearch(e.target.value)}
-                placeholder="Search supplier, shop, Surat market, mobile..."
+                placeholder="Search supplier, SKU, supplier code, product, colour..."
                 className="w-full px-3 py-2 rounded-lg border border-[#D6C9C0] bg-white text-xs"
               />
             </div>
@@ -637,6 +680,11 @@ export const SuppliersTab: React.FC<SuppliersTabProps> = ({
                             <td className="py-2.5 px-3">{b.purchaseDate}</td>
                             <td className="py-2.5 px-3">
                               <span className="font-mono font-bold text-[#7A3E36]">{b.productCode}</span>{' '}
+                              {b.supplierProductCode && (
+                                <span className="font-mono text-[10px] px-1.5 py-0.5 rounded bg-[#F5EFE2] text-[#6F5A32] mr-1">
+                                  {b.supplierProductCode}
+                                </span>
+                              )}
                               <span className="text-[#2C2420]">{b.productName}</span>
                             </td>
                             <td className="py-2.5 px-3 text-right tabular-nums">
@@ -692,13 +740,28 @@ export const SuppliersTab: React.FC<SuppliersTabProps> = ({
                 </div>
               </div>
 
+              {/* Purchase Batches Search Bar */}
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                <input
+                  type="text"
+                  value={batchSearch}
+                  onChange={(e) => setBatchSearch(e.target.value)}
+                  placeholder="Search batches by SKU, supplier code, product, supplier, category, colour..."
+                  className="w-full sm:w-96 px-3.5 py-2 rounded-lg border border-[#D6C9C0] bg-[#FAF8F6] focus:bg-white text-xs"
+                />
+                <span className="text-[11px] text-[#6B645E]">
+                  Showing {filteredBatches.length} of {localBatches.length} batches
+                </span>
+              </div>
+
               <div className="overflow-x-auto">
                 <table className="w-full text-xs text-left">
                   <thead className="bg-[#FAF8F6] text-[#5C534E]">
                     <tr>
                       <th className="py-2.5 px-3 rounded-l-lg">Batch</th>
                       <th className="py-2.5 px-3">Date</th>
-                      <th className="py-2.5 px-3">SKU</th>
+                      <th className="py-2.5 px-3">Your SKU</th>
+                      <th className="py-2.5 px-3">Supplier Code</th>
                       <th className="py-2.5 px-3">Product</th>
                       <th className="py-2.5 px-3">Supplier & Shop</th>
                       <th className="py-2.5 px-3 text-right">Qty / Rem</th>
@@ -709,7 +772,7 @@ export const SuppliersTab: React.FC<SuppliersTabProps> = ({
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-[#EFE7E0]">
-                    {localBatches.map((b) => {
+                    {filteredBatches.map((b) => {
                       const buyKey = `${b.id}:purchasePrice`;
                       const extraKey = `${b.id}:additionalCosts`;
                       const isEditingBuy = editingCell?.batchId === b.id && editingCell.field === 'purchasePrice';
@@ -810,6 +873,15 @@ export const SuppliersTab: React.FC<SuppliersTabProps> = ({
                           <td className="py-2.5 px-3 whitespace-nowrap">{b.purchaseDate}</td>
                           <td className="py-2.5 px-3 font-mono font-bold text-[#7A3E36] whitespace-nowrap">
                             {b.productCode}
+                          </td>
+                          <td className="py-2.5 px-3 whitespace-nowrap">
+                            {b.supplierProductCode || products.find((p) => p.id === b.productId)?.supplierProductCode ? (
+                              <span className="font-mono text-[10px] font-semibold px-1.5 py-0.5 rounded bg-[#F5EFE2] text-[#6F5A32]">
+                                {b.supplierProductCode || products.find((p) => p.id === b.productId)?.supplierProductCode}
+                              </span>
+                            ) : (
+                              <span className="text-[#B8B0A4]">—</span>
+                            )}
                           </td>
                           <td className="py-2.5 px-3 font-medium text-[#2C2420]">{b.productName}</td>
                           <td className="py-2.5 px-3">
@@ -1054,7 +1126,16 @@ export const SuppliersTab: React.FC<SuppliersTabProps> = ({
                 <select
                   required
                   value={batchForm.productId}
-                  onChange={(e) => setBatchForm({ ...batchForm, productId: e.target.value })}
+                  onChange={(e) => {
+                    const pid = e.target.value;
+                    const prod = products.find((p) => p.id === pid);
+                    setBatchForm((prev) => ({
+                      ...prev,
+                      productId: pid,
+                      supplierId: prod?.supplierId || prev.supplierId,
+                      supplierProductCode: prod?.supplierProductCode || prev.supplierProductCode,
+                    }));
+                  }}
                   className="w-full px-3 py-2 rounded-lg border border-[#D6C9C0]"
                 >
                   <option value="">Select Product</option>
@@ -1142,6 +1223,16 @@ export const SuppliersTab: React.FC<SuppliersTabProps> = ({
                   onChange={(e) => setBatchForm({ ...batchForm, size: e.target.value })}
                   placeholder="Blank = primary size (S/M/L)"
                   className="w-full px-3 py-2 rounded-lg border border-[#D6C9C0]"
+                />
+              </div>
+
+              <div>
+                <label className="block font-medium text-[#5C534E] mb-1">Supplier Original Product Code</label>
+                <input
+                  value={batchForm.supplierProductCode}
+                  onChange={(e) => setBatchForm({ ...batchForm, supplierProductCode: e.target.value.toUpperCase() })}
+                  placeholder="e.g. DB-51, US-1831"
+                  className="w-full px-3 py-2 rounded-lg border border-[#D6C9C0] font-mono uppercase"
                 />
               </div>
 

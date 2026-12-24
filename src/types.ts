@@ -23,6 +23,7 @@ export interface ProductVariantColor {
 export interface ProductVariantSize {
   size: string;
   stock: number;
+  variantId?: string;
 }
 
 export interface Product {
@@ -30,6 +31,11 @@ export interface Product {
   name: string;
   slug: string;
   sku: string;
+  skuGenerationMode?: 'auto' | 'manual';
+  /** Admin-private supplier linkage — NEVER exposed on public /api/products. */
+  supplierId?: string;
+  supplierName?: string;
+  supplierProductCode?: string;
   hsnCode?: string;
   gstRatePercent?: number;
   hsnDescription?: string;
@@ -465,6 +471,7 @@ export interface PurchaseBatch {
   productName: string;
   supplierId: string;
   supplierName: string;
+  supplierProductCode?: string;
   shopName: string;
   marketLocation: string;
   supplierCity: string;

@@ -34,9 +34,11 @@ import {
   createPurchaseBatch,
   DEFAULT_PROFIT_SETTINGS,
   ensureInventoryCollections,
+  ensureVariantIds,
   findDuplicateSkuProduct,
   generateNextSku,
   generateNextSupplierId,
+  generateStructuredSku,
   LOW_STOCK_THRESHOLD,
   normalizeSku,
   recordInventoryMovement,
@@ -48,6 +50,7 @@ import {
   totalProductStock,
   updatePurchaseBatchCosts,
 } from './src/server/inventoryService.ts';
+import { normalizeSupplierProductCode } from './src/utils/skuUtils.ts';
 import { generateAdminReportPdfBuffer, ReportTypeKey } from './src/server/reportExport.ts';
 
 dotenv.config();
@@ -1495,8 +1498,37 @@ export async function createApp(): Promise<express.Express> {
     res.json(sanitizePublicProduct(product));
   });
 
+  // Admin-protected: Full products list INCLUDING private supplier linkage & supplier original codes.
+  // Never exposed on public /api/products.
+  app.get('/api/admin/products', requireAdmin, (_req, res) => {
+    ensureInventoryCollections(store);
+    const supplierById = new Map((store.suppliers || []).map((s) => [s.id, s]));
+    const latestBatchByProduct = new Map<string, PurchaseBatch>();
+    for (const b of store.purchaseBatches || []) {
+      const existing = latestBatchByProduct.get(b.productId);
+      if (!existing || b.purchaseDate > existing.purchaseDate || (b.purchaseDate === existing.purchaseDate && b.createdAt > existing.createdAt)) {
+        latestBatchByProduct.set(b.productId, b);
+      }
+    }
+    const adminList = store.products.map((p) => {
+      const latestBatch = latestBatchByProduct.get(p.id);
+      const linkedSup = p.supplierId ? supplierById.get(p.supplierId) : undefined;
+      return {
+        ...p,
+        supplierId: p.supplierId || latestBatch?.supplierId || undefined,
+        supplierName: p.supplierName || linkedSup?.name || latestBatch?.supplierName || undefined,
+        supplierProductCode: p.supplierProductCode || latestBatch?.supplierProductCode || undefined,
+        skuGenerationMode: p.skuGenerationMode || undefined,
+        totalStock: totalProductStock(p),
+      };
+    });
+    res.setHeader('Cache-Control', 'private, no-store, no-cache, must-revalidate');
+    res.json(adminList);
+  });
+
   // Admin-protected: Create Product
   app.post('/api/products', requireAdmin, (req, res) => {
+    ensureInventoryCollections(store);
     const { name, category, price, sizes } = req.body;
     if (!name || !price || !category) {
       return res.status(400).json({ error: 'Product name, category, and price are required' });
@@ -1505,8 +1537,22 @@ export async function createApp(): Promise<express.Express> {
       return res.status(400).json({ error: `Invalid category "${category}"` });
     }
 
+    const genderVal = (req.body.gender === 'men' || req.body.gender === 'unisex' ? req.body.gender : 'women') as Product['gender'];
+    const rawSkuMode = String(req.body.skuGenerationMode || req.body.skuMode || '').trim().toLowerCase();
     const requestedSku = normalizeSku(req.body.sku);
-    const finalSku = requestedSku || generateNextSku(store.products, store.purchaseBatches);
+    const skuGenerationMode: 'auto' | 'manual' =
+      rawSkuMode === 'manual' ? 'manual' : rawSkuMode === 'auto' ? 'auto' : requestedSku ? 'manual' : 'auto';
+
+    if (skuGenerationMode === 'manual' && !requestedSku) {
+      return res.status(400).json({ error: 'Manual SKU is required when SKU Generation Method is set to Manual.' });
+    }
+
+    // In auto mode, always generate a transaction-safe structured SKU server-side (SL-[GENDER]-[CATEGORY]-[SEQUENCE])
+    const finalSku =
+      skuGenerationMode === 'auto'
+        ? generateStructuredSku(store.products, genderVal, category, store.purchaseBatches)
+        : requestedSku;
+
     const duplicate = findDuplicateSkuProduct(store.products, finalSku);
     if (duplicate) {
       return res.status(409).json({
@@ -1523,6 +1569,12 @@ export async function createApp(): Promise<express.Express> {
       }
     }
 
+    // Admin-private supplier linkage (kept separate from internal SKU, stripped from public /api/products)
+    const cleanSupplierId = req.body.supplierId ? String(req.body.supplierId).trim() : '';
+    const linkedSupplier = cleanSupplierId ? store.suppliers!.find((s) => s.id === cleanSupplierId) : undefined;
+    const cleanSupplierName = String(req.body.supplierName || linkedSupplier?.name || '').trim() || undefined;
+    const cleanSupplierCode = normalizeSupplierProductCode(req.body.supplierProductCode) || undefined;
+
     const priceNum = Number(price);
     const origPriceNum = Number(req.body.originalPrice) || priceNum;
     const hsnClean = req.body.hsnCode !== undefined ? String(req.body.hsnCode).trim() : '';
@@ -1535,12 +1587,25 @@ export async function createApp(): Promise<express.Express> {
         ? Math.max(0, Math.min(40, Math.round(Number(gstRateRaw) * 100) / 100))
         : undefined;
 
-    const newProduct = sanitizePublicProduct({
+    let newId = `prod-${Date.now()}`;
+    while (store.products.some((p) => p.id === newId)) {
+      newId = `prod-${Date.now()}-${Math.floor(Math.random() * 1000)}`;
+    }
+
+    const baseSizes = Array.isArray(sizes) && sizes.length > 0 ? sizes : [
+      { size: 'S', stock: 10 },
+      { size: 'M', stock: 15 },
+      { size: 'L', stock: 10 },
+    ];
+    const safeSizes = ensureVariantIds(newId, baseSizes);
+
+    const publicBase = sanitizePublicProduct({
       ...req.body,
-      id: `prod-${Date.now()}`,
+      id: newId,
       slug: req.body.slug || name.toLowerCase().replace(/[^a-z0-9]+/g, '-'),
       category,
       categories: normalizeProductCategories(category, req.body.categories),
+      gender: genderVal,
       sku: finalSku,
       barcode: requestedBarcode || finalSku,
       hsnCode: hsnClean || undefined,
@@ -1552,17 +1617,23 @@ export async function createApp(): Promise<express.Express> {
       price: priceNum,
       originalPrice: origPriceNum,
       discountPercent: origPriceNum > priceNum ? Math.round(((origPriceNum - priceNum) / origPriceNum) * 100) : 0,
-      sizes: Array.isArray(sizes) && sizes.length > 0 ? sizes : [
-        { size: 'S', stock: 10 },
-        { size: 'M', stock: 15 },
-        { size: 'L', stock: 10 },
-      ],
+      sizes: safeSizes,
       colors: req.body.colors || [{ name: 'Atelier Classic', hex: '#D7CCBC', inStock: true }],
       rating: req.body.rating || 5.0,
       reviewCount: req.body.reviewCount || 0,
       reviews: req.body.reviews || [],
       material: req.body.material || 'Natural Fiber',
     });
+
+    // Explicitly re-attach validated admin-private supplier & SKU mode metadata after sanitizing unknown keys.
+    // Public GET /api/products always strips these via sanitizePublicProduct().
+    const newProduct: Product = {
+      ...publicBase,
+      skuGenerationMode,
+      supplierId: cleanSupplierId || undefined,
+      supplierName: cleanSupplierName,
+      supplierProductCode: cleanSupplierCode,
+    };
 
     store.products.unshift(newProduct);
     saveStore(store);
@@ -1588,6 +1659,7 @@ export async function createApp(): Promise<express.Express> {
 
   // Admin-protected: Update Product
   app.put('/api/products/:id', requireAdmin, (req, res) => {
+    ensureInventoryCollections(store);
     const index = store.products.findIndex((p) => p.id === req.params.id);
     if (index === -1) {
       return res.status(404).json({ error: 'Product not found' });
@@ -1619,6 +1691,25 @@ export async function createApp(): Promise<express.Express> {
       }
     }
 
+    // Preserve existing admin-private supplier metadata unless explicitly updated
+    const nextSupplierId =
+      req.body.supplierId !== undefined
+        ? String(req.body.supplierId || '').trim() || undefined
+        : existing.supplierId;
+    const linkedSup = nextSupplierId ? store.suppliers!.find((s) => s.id === nextSupplierId) : undefined;
+    const nextSupplierName =
+      req.body.supplierName !== undefined
+        ? String(req.body.supplierName || '').trim() || linkedSup?.name || undefined
+        : existing.supplierName || linkedSup?.name || undefined;
+    const nextSupplierProductCode =
+      req.body.supplierProductCode !== undefined
+        ? normalizeSupplierProductCode(req.body.supplierProductCode) || undefined
+        : existing.supplierProductCode;
+    const nextSkuGenerationMode: 'auto' | 'manual' | undefined =
+      req.body.skuGenerationMode === 'auto' || req.body.skuGenerationMode === 'manual'
+        ? req.body.skuGenerationMode
+        : existing.skuGenerationMode;
+
     const nextGstRate =
       req.body.gstRatePercent !== undefined
         ? req.body.gstRatePercent === '' || req.body.gstRatePercent === null
@@ -1640,11 +1731,15 @@ export async function createApp(): Promise<express.Express> {
       req.body.categories !== undefined ? req.body.categories : existing.categories
     );
 
-    const updated = sanitizePublicProduct({
+    const nextSizesRaw = Array.isArray(req.body.sizes) ? req.body.sizes : existing.sizes;
+    const nextSizes = ensureVariantIds(existing.id, nextSizesRaw);
+
+    const publicUpdated = sanitizePublicProduct({
       ...existing,
       ...req.body,
       category: nextPrimaryCat,
       categories: nextCategories,
+      sizes: nextSizes,
       hsnCode: req.body.hsnCode !== undefined ? String(req.body.hsnCode).trim() || undefined : existing.hsnCode,
       gstRatePercent: nextGstRate,
       hsnDescription: req.body.hsnDescription !== undefined ? String(req.body.hsnDescription).trim() || undefined : existing.hsnDescription,
@@ -1655,6 +1750,14 @@ export async function createApp(): Promise<express.Express> {
       barcode: nextBarcode,
       id: existing.id, // Immutable ID
     });
+
+    const updated: Product = {
+      ...publicUpdated,
+      skuGenerationMode: nextSkuGenerationMode,
+      supplierId: nextSupplierId,
+      supplierName: nextSupplierName,
+      supplierProductCode: nextSupplierProductCode,
+    };
 
     if (updated.originalPrice && updated.price && updated.originalPrice > updated.price) {
       updated.discountPercent = Math.round(((updated.originalPrice - updated.price) / updated.originalPrice) * 100);
@@ -4135,10 +4238,21 @@ Guidelines:
   // PERSONAL PRODUCT CODE, SUPPLIER, BATCH, INVENTORY & REPORTS (ADMIN ONLY)
   // =========================================================================
 
-  // Next auto-generated unique SKU (e.g. SWL-001)
-  app.get('/api/admin/sku/next', requireAdmin, (_req, res) => {
+  // Next auto-generated unique SKU (structured: SL-[GENDER]-[CATEGORY]-[SEQUENCE], e.g. SL-W-KS-0001)
+  app.get('/api/admin/sku/next', requireAdmin, (req, res) => {
     ensureInventoryCollections(store);
-    res.json({ sku: generateNextSku(store.products, store.purchaseBatches) });
+    const gender = req.query.gender ? String(req.query.gender) : 'women';
+    const category = req.query.category ? String(req.query.category) : 'festive-kurtas';
+    const sku = generateStructuredSku(store.products, gender, category, store.purchaseBatches);
+    res.setHeader('Cache-Control', 'private, no-store, no-cache, must-revalidate');
+    res.json({
+      sku,
+      legacySku: generateNextSku(store.products, store.purchaseBatches),
+      mode: 'auto',
+      format: 'SL-[GENDER]-[CATEGORY]-[SEQUENCE]',
+      gender,
+      category,
+    });
   });
 
   // Check if SKU or barcode is already taken
