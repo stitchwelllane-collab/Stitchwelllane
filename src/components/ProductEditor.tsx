@@ -3,7 +3,6 @@ import { AlertTriangle, ArrowLeft, ArrowRight, CheckCircle2, ImagePlus, Loader2,
 import { Product, ProductVariantColor, ProductVariantSize, Supplier } from '../types';
 import { BarcodeModal } from './admin/BarcodeModal';
 import { CATEGORIES as CENTRAL_CATEGORIES, getDefaultGenderForCategory, normalizeProductCategories } from '../data/categories';
-import { HsnClassificationResult } from '../data/hsnGst';
 
 interface Props {
   product: Product | null; // null = new product
@@ -59,31 +58,8 @@ export default function ProductEditor({ product, token, suppliers = [], onCancel
   const [name, setName] = useState(product?.name || '');
   const [sku, setSku] = useState(product?.sku || '');
   const [barcode, setBarcode] = useState(product?.barcode || product?.sku || '');
-  const [hsnCode, setHsnCode] = useState(product?.hsnCode || '');
   const [gstRatePercent, setGstRatePercent] = useState(
     product?.gstRatePercent !== undefined && product?.gstRatePercent !== null ? String(product.gstRatePercent) : ''
-  );
-  const [hsnManualOverride, setHsnManualOverride] = useState(Boolean(product?.hsnCode && !product?.hsnAutoFilled));
-  const [gstManualOverride, setGstManualOverride] = useState(
-    Boolean(product?.gstRatePercent !== undefined && product?.gstRatePercent !== null && !product?.hsnAutoFilled)
-  );
-  const [hsnAutoFilled, setHsnAutoFilled] = useState(Boolean(product?.hsnAutoFilled));
-  const [gstAutoFilled, setGstAutoFilled] = useState(Boolean(product?.hsnAutoFilled && product?.gstRatePercent !== undefined));
-  const [hsnChecking, setHsnChecking] = useState(false);
-  const [hsnMeta, setHsnMeta] = useState<HsnClassificationResult | null>(
-    product?.hsnDescription
-      ? {
-          status: product?.hsnCode ? 'verified' : 'needs_details',
-          hsnCode: product.hsnCode,
-          hsnDescription: product.hsnDescription,
-          gstRatePercent: product.gstRatePercent,
-          construction: 'unknown',
-          source: product.hsnSource || 'CBIC Notification No. 9/2025-Central Tax (Rate)',
-          verifiedAt: product.hsnVerifiedAt || '',
-          missingFields: [],
-          message: product.hsnDescription,
-        }
-      : null
   );
   const [skuStatus, setSkuStatus] = useState<'idle' | 'available' | 'taken'>('idle');
   const [skuConflictName, setSkuConflictName] = useState('');
@@ -130,87 +106,6 @@ export default function ProductEditor({ product, token, suppliers = [], onCancel
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
   const fileRef = useRef<HTMLInputElement>(null);
-  const classifySeqRef = useRef(0);
-  const skipInitialClassifyRef = useRef(
-    Boolean(isEdit && product?.hsnCode && product?.gstRatePercent !== undefined && product?.gstRatePercent !== null)
-  );
-
-  const runHsnClassify = async (forceResetOverrides = false) => {
-    if (!token) return;
-    if (forceResetOverrides) {
-      setHsnManualOverride(false);
-      setGstManualOverride(false);
-    }
-    const seq = ++classifySeqRef.current;
-    setHsnChecking(true);
-    try {
-      const res = await fetch('/api/admin/hsn/classify', {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          Authorization: `Bearer ${token}`,
-        },
-        body: JSON.stringify({
-          name,
-          category,
-          categories,
-          gender,
-          fabricComposition: fabric,
-          material,
-          shortSummary,
-          description,
-          price,
-        }),
-      });
-      const data: HsnClassificationResult = await res.json();
-      if (seq !== classifySeqRef.current || !res.ok) return;
-      setHsnMeta(data);
-
-      const allowHsnAuto = forceResetOverrides || !hsnManualOverride;
-      const allowGstAuto = forceResetOverrides || !gstManualOverride;
-
-      if (data.status === 'verified') {
-        if (allowHsnAuto && data.hsnCode) {
-          setHsnCode(data.hsnCode);
-          setHsnAutoFilled(true);
-          setHsnManualOverride(false);
-        }
-        if (allowGstAuto && typeof data.gstRatePercent === 'number') {
-          setGstRatePercent(String(data.gstRatePercent));
-          setGstAutoFilled(true);
-          setGstManualOverride(false);
-        }
-      } else {
-        // Insufficient / unverified classification: never apply an unverified GST rate
-        if (allowHsnAuto) {
-          setHsnCode(data.hsnCode || '');
-          setHsnAutoFilled(Boolean(data.hsnCode));
-        }
-        if (allowGstAuto) {
-          setGstRatePercent('');
-          setGstAutoFilled(false);
-        }
-      }
-    } catch {
-      // ignore network interruptions during typing
-    } finally {
-      if (seq === classifySeqRef.current) {
-        setHsnChecking(false);
-      }
-    }
-  };
-
-  useEffect(() => {
-    if (!token) return;
-    if (skipInitialClassifyRef.current) {
-      skipInitialClassifyRef.current = false;
-      return;
-    }
-    const timer = setTimeout(() => {
-      runHsnClassify(false);
-    }, 350);
-    return () => clearTimeout(timer);
-  }, [token, category, categories, gender, name, fabric, material, shortSummary, description, price]);
 
   const fetchNextSku = async () => {
     if (!token) return;
@@ -323,15 +218,11 @@ export default function ProductEditor({ product, token, suppliers = [], onCancel
       name: name.trim(),
       sku: finalSku,
       barcode: finalBarcode,
-      hsnCode: hsnCode.trim() || undefined,
+      // Existing hsnCode & metadata are intentionally omitted so server preserves stored DB values untouched.
       gstRatePercent:
         gstRatePercent.trim() !== '' && Number.isFinite(Number(gstRatePercent))
           ? Math.max(0, Math.min(40, Math.round(Number(gstRatePercent) * 100) / 100))
           : undefined,
-      hsnDescription: hsnMeta?.hsnDescription || product?.hsnDescription || undefined,
-      hsnSource: hsnMeta?.source || product?.hsnSource || undefined,
-      hsnVerifiedAt: hsnMeta?.verifiedAt || product?.hsnVerifiedAt || undefined,
-      hsnAutoFilled: hsnAutoFilled || gstAutoFilled,
       slug: slug.trim() || slugify(name),
       category,
       categories: normalizeProductCategories(category, categories),
@@ -612,24 +503,9 @@ export default function ProductEditor({ product, token, suppliers = [], onCancel
             </div>
             <div>
               <div className="flex flex-wrap items-center justify-between gap-2 mb-1">
-                <label className="font-semibold text-[#524E47]">Barcode, Slug, HSN Code &amp; GST Rate %</label>
-                <div className="flex items-center gap-2 text-[11px]">
-                  {hsnChecking && (
-                    <span className="inline-flex items-center gap-1 text-[#736E66]">
-                      <Loader2 className="w-3 h-3 animate-spin" /> Checking HSN &amp; GST...
-                    </span>
-                  )}
-                  <button
-                    type="button"
-                    onClick={() => runHsnClassify(true)}
-                    disabled={hsnChecking}
-                    className="inline-flex items-center gap-1 font-semibold text-[#3D4E41] hover:underline disabled:opacity-50"
-                  >
-                    <Sparkles className="w-3 h-3" /> Auto-detect HSN &amp; GST
-                  </button>
-                </div>
+                <label className="font-semibold text-[#524E47]">Barcode, Slug &amp; GST Rate %</label>
               </div>
-              <div className="grid grid-cols-1 sm:grid-cols-4 gap-2">
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
                 <input
                   value={barcode}
                   onChange={(e) => setBarcode(e.target.value.toUpperCase())}
@@ -642,92 +518,18 @@ export default function ProductEditor({ product, token, suppliers = [], onCancel
                   placeholder="url-slug"
                   className={`${input} font-mono`}
                 />
-                <div className="relative">
-                  <input
-                    value={hsnCode}
-                    onChange={(e) => {
-                      setHsnCode(e.target.value.replace(/\s+/g, ''));
-                      setHsnManualOverride(true);
-                      setHsnAutoFilled(false);
-                    }}
-                    placeholder="HSN Code"
-                    className={`${input} font-mono pr-16`}
-                    title="GST HSN Code — auto-filled from verified CBIC tariff, editable by admin"
-                  />
-                  {hsnAutoFilled && hsnCode.trim() ? (
-                    <span className="absolute right-2 top-1/2 -translate-y-1/2 px-1.5 py-0.5 rounded bg-emerald-100 text-emerald-800 text-[9px] font-bold">
-                      Auto-filled
-                    </span>
-                  ) : hsnManualOverride && hsnCode.trim() ? (
-                    <span className="absolute right-2 top-1/2 -translate-y-1/2 px-1.5 py-0.5 rounded bg-stone-200 text-stone-700 text-[9px] font-semibold">
-                      Manual
-                    </span>
-                  ) : null}
-                </div>
-                <div className="relative">
-                  <input
-                    type="number"
-                    min={0}
-                    max={40}
-                    step="0.5"
-                    value={gstRatePercent}
-                    onChange={(e) => {
-                      setGstRatePercent(e.target.value);
-                      setGstManualOverride(true);
-                      setGstAutoFilled(false);
-                    }}
-                    placeholder="GST %"
-                    className={`${input} font-mono pr-16`}
-                    title="Applicable GST % — auto-filled from CBIC Notification No. 9/2025, editable by admin"
-                  />
-                  {gstAutoFilled && gstRatePercent.trim() ? (
-                    <span className="absolute right-2 top-1/2 -translate-y-1/2 px-1.5 py-0.5 rounded bg-emerald-100 text-emerald-800 text-[9px] font-bold">
-                      Auto-filled
-                    </span>
-                  ) : gstManualOverride && gstRatePercent.trim() ? (
-                    <span className="absolute right-2 top-1/2 -translate-y-1/2 px-1.5 py-0.5 rounded bg-stone-200 text-stone-700 text-[9px] font-semibold">
-                      Manual
-                    </span>
-                  ) : null}
-                </div>
+                <input
+                  type="number"
+                  min={0}
+                  max={40}
+                  step="0.5"
+                  value={gstRatePercent}
+                  onChange={(e) => setGstRatePercent(e.target.value)}
+                  placeholder="GST % (auto 5% / 18% slab)"
+                  className={`${input} font-mono`}
+                  title="Optional product-level GST %. Leave blank to use the standard slab (5% up to ₹2,500, 18% above)."
+                />
               </div>
-
-              {hsnMeta?.status === 'verified' && (
-                <div className="mt-2 p-2.5 rounded-lg bg-emerald-50/70 border border-emerald-200 text-[11px] text-emerald-950 space-y-0.5">
-                  <div className="flex items-start gap-1.5">
-                    <CheckCircle2 className="w-3.5 h-3.5 text-emerald-700 shrink-0 mt-0.5" />
-                    <div>
-                      <span className="font-bold">
-                        HSN {hsnMeta.hsnCode}: {hsnMeta.hsnDescription}
-                      </span>
-                      {hsnMeta.slabRule && (
-                        <p className="text-emerald-900 mt-0.5">
-                          GST Rate: <strong>{hsnMeta.gstRatePercent}%</strong> — {hsnMeta.slabRule}
-                        </p>
-                      )}
-                      <p className="text-[10px] text-emerald-800/80 mt-0.5">
-                        Source: {hsnMeta.source}
-                        {hsnMeta.verifiedAt ? ` · Last verified: ${hsnMeta.verifiedAt}` : ''}
-                      </p>
-                    </div>
-                  </div>
-                </div>
-              )}
-
-              {hsnMeta?.status === 'needs_details' && (
-                <div className="mt-2 p-2.5 rounded-lg bg-amber-50 border border-amber-300 text-[11px] text-amber-950 flex items-start gap-1.5">
-                  <AlertTriangle className="w-3.5 h-3.5 text-amber-700 shrink-0 mt-0.5" />
-                  <div>
-                    <p className="font-bold">Classification needs more product details</p>
-                    <p className="mt-0.5">{hsnMeta.message}</p>
-                    {hsnMeta.missingFields.length > 0 && (
-                      <p className="text-[10px] text-amber-900 mt-0.5">
-                        Missing: {hsnMeta.missingFields.join(', ')}
-                      </p>
-                    )}
-                  </div>
-                </div>
-              )}
             </div>
           </div>
           <div className="flex flex-wrap gap-4 pt-1">

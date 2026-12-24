@@ -9,7 +9,6 @@ import { GoogleGenAI } from '@google/genai';
 import { INITIAL_PRODUCTS, INITIAL_COUPONS } from './src/data/initialProducts.ts';
 import { BRAND_CONFIG } from './src/data/brandConfig.ts';
 import { isValidCategoryKey, normalizeProductCategories, productMatchesCategory, productMatchesSearchQuery } from './src/data/categories.ts';
-import { classifyHsnAndGst } from './src/data/hsnGst.ts';
 import { buildRecategorisePreview } from './src/data/recategorise.ts';
 import { Product, Order, Coupon, ContactMessage, Invoice, InvoiceItem, RazorpayPublicConfig, PaymentRecord, PaymentRefund, Supplier, PurchaseBatch, StockMovement, BatchCostEdit, ProfitSettings, OrderTaxRetentionRecord, RecategoriseLogEntry, BusinessSettings, BusinessAddressParts, SellerDetails } from './src/types.ts';
 import { generateInvoicePdfBuffer } from './src/server/invoicePdf.ts';
@@ -1311,16 +1310,6 @@ export async function createApp(): Promise<express.Express> {
 
   app.post('/api/admin/print-ticket', requireAdmin, (_req, res) => {
     res.json({ ticket: generateAdminPrintTicket('pdf'), expiresInSeconds: 90 });
-  });
-
-  app.post('/api/admin/hsn/classify', requireAdmin, (req, res) => {
-    const bs = getBusinessSettings();
-    const result = classifyHsnAndGst(req.body || {}, {
-      lowRate: bs.defaultGstRateLow,
-      highRate: bs.defaultGstRateHigh,
-      threshold: bs.gstThreshold,
-    });
-    res.json(result);
   });
 
   // =========================================================================
