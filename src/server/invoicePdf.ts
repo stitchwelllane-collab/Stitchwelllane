@@ -21,9 +21,18 @@ export function formatInvoiceDate(isoDateString?: string): string {
   return formatDocDate(isoDateString);
 }
 
+/** Compact cell number without currency prefix so 10-column A4 GST table stays crisp at 10.5pt with zero clipping. */
+function fmtCell(amount: number): string {
+  const safe = Number.isFinite(amount) ? amount : 0;
+  return safe.toLocaleString('en-IN', {
+    minimumFractionDigits: 2,
+    maximumFractionDigits: 2,
+  });
+}
+
 /**
- * Generates a black-and-white ruled A4 GST Tax Invoice PDF matching the two-column
- * header, 10-column GST breakdown table, Amount in Words, signatory + QR block, and Reg Address footer.
+ * Generates a black-and-white ruled A4 (210 x 297 mm) GST Tax Invoice PDF
+ * with enhanced high-readability typography. Physical page size and tax calculations unchanged.
  */
 export async function generateInvoicePdfBuffer(invoice: Invoice): Promise<Buffer> {
   const seller = invoice.seller || BRAND_CONFIG.seller;
@@ -32,7 +41,7 @@ export async function generateInvoicePdfBuffer(invoice: Invoice): Promise<Buffer
   const qrPayload = `${invoice.invoiceNumber} | ${invoice.orderId}`;
 
   const [barcodePng, qrPng, logoAsset, sigAsset] = await Promise.all([
-    generateCode128Png(barcodeText, 11),
+    generateCode128Png(barcodeText, 12),
     generateQrPng(qrPayload, 4),
     loadImageForPdf(seller.logoPath, true),
     loadImageForPdf(seller.signatureImage, false),
@@ -41,8 +50,8 @@ export async function generateInvoicePdfBuffer(invoice: Invoice): Promise<Buffer
   return new Promise((resolve, reject) => {
     try {
       const doc = new PDFDocument({
-        size: 'A4',
-        margin: 28,
+        size: 'A4', // Exact 210 x 297 mm portrait (595.28 x 841.89 pt)
+        margin: 20,
         info: {
           Title: `Tax Invoice ${invoice.invoiceNumber}`,
           Author: sellerName,
@@ -60,138 +69,136 @@ export async function generateInvoicePdfBuffer(invoice: Invoice): Promise<Buffer
 
       const pageWidth = 595.28;
       const pageHeight = 841.89;
-      const leftMargin = 28;
-      const rightMargin = pageWidth - 28; // 567.28
-      const contentWidth = rightMargin - leftMargin; // 539.28
+      const leftMargin = 20;
+      const rightMargin = pageWidth - 20; // 575.28
+      const contentWidth = rightMargin - leftMargin; // 555.28
 
-      const black = '#111111';
-      const darkGray = '#2D2D2D';
-      const ruleColor = '#444444';
+      const black = '#000000';
+      const darkGray = '#222222';
+      const ruleColor = '#333333';
       const faintRule = '#B8B8B8';
 
-      const drawRule = (y: number, width = 0.6, color = ruleColor) => {
+      const drawRule = (y: number, width = 0.7, color = ruleColor) => {
         doc.strokeColor(color).lineWidth(width).moveTo(leftMargin, y).lineTo(rightMargin, y).stroke();
       };
 
       // ─────────────────────────────────────────────────────────────────
-      // 1. TOP TITLE + CODE128 INVOICE BARCODE
+      // 1. TOP TITLE (24pt) + CODE128 INVOICE BARCODE
       // ─────────────────────────────────────────────────────────────────
-      let curY = 28;
-      doc.font('AppBold').fontSize(17).fillColor(black).text('Tax Invoice', leftMargin, curY + 6);
+      let curY = 20;
+      doc.font('AppBold').fontSize(24).fillColor(black).text('Tax Invoice', leftMargin, curY + 4);
 
-      const barcodeW = 190;
+      const barcodeW = 195;
       const barcodeH = 34;
       const barcodeX = rightMargin - barcodeW;
       doc.image(barcodePng, barcodeX, curY, { width: barcodeW, height: barcodeH });
-      doc.font('AppRegular').fontSize(8.5).fillColor(black).text(barcodeText, barcodeX, curY + barcodeH + 3, {
+      doc.font('AppRegular').fontSize(9.5).fillColor(black).text(barcodeText, barcodeX, curY + barcodeH + 2, {
         width: barcodeW,
         align: 'center',
       });
 
-      curY += barcodeH + 18;
-      drawRule(curY, 0.7);
+      curY += barcodeH + 17;
+      drawRule(curY, 0.9, black);
       curY += 8;
 
       // ─────────────────────────────────────────────────────────────────
-      // 2. TWO-COLUMN HEADER METADATA
+      // 2. TWO-COLUMN HEADER METADATA (11pt)
       // ─────────────────────────────────────────────────────────────────
-      const halfW = (contentWidth - 16) / 2;
-      const rightMetaX = leftMargin + halfW + 16;
+      const halfW = (contentWidth - 14) / 2;
+      const rightMetaX = leftMargin + halfW + 14;
 
       const leftMeta = [
-        ['Invoice Number:', invoice.invoiceNumber || '-'],
-        ['Order Number:', invoice.orderId || '-'],
-        ['Nature of Transaction:', invoice.transactionType || 'Inter-State'],
+        ['Invoice No:', invoice.invoiceNumber || '-'],
+        ['Order No:', invoice.orderId || '-'],
+        ['Transaction:', invoice.transactionType || 'Inter-State'],
         ['Place of Supply:', invoice.placeOfSupply || (invoice.shippingAddress?.state || '-').toUpperCase()],
       ];
       const rightMeta = [
-        ['PacketID:', invoice.packetId || invoice.trackingNumber || '-'],
+        ['Packet ID:', invoice.packetId || invoice.trackingNumber || '-'],
         ['Invoice Date:', formatDocDate(invoice.issueDate)],
         ['Order Date:', formatDocDate(invoice.orderDate)],
-        ['Nature of Supply:', 'Goods'],
+        ['Supply Type:', 'Goods'],
       ];
 
       let ly = curY;
       for (const [k, v] of leftMeta) {
-        doc.font('AppRegular').fontSize(8).fillColor(darkGray).text(`${k} `, leftMargin, ly, { continued: true });
-        doc.font('AppBold').fillColor(black).text(v || '-');
-        ly += 12;
+        doc.font('AppRegular').fontSize(11).fillColor(darkGray).text(`${k} `, leftMargin, ly, { continued: true, width: halfW });
+        doc.font('AppBold').fontSize(11).fillColor(black).text(v || '-');
+        ly += 15.5;
       }
 
       let ry = curY;
-      const rightLabelX = rightMetaX + 50;
-      const rightValX = rightLabelX + 85;
-      const rightValW = rightMargin - rightValX;
       for (const [k, v] of rightMeta) {
-        doc.font('AppRegular').fontSize(8).fillColor(darkGray).text(k, rightLabelX, ry, { width: 82 });
-        doc.font('AppBold').fontSize(8).fillColor(black).text(v || '-', rightValX, ry, {
-          width: rightValW,
+        doc.font('AppRegular').fontSize(11).fillColor(darkGray).text(k, rightMetaX, ry, { width: 92 });
+        doc.font('AppBold').fontSize(11).fillColor(black).text(v || '-', rightMetaX + 94, ry, {
+          width: rightMargin - (rightMetaX + 94),
           align: 'right',
         });
-        ry += 12;
+        ry += 15.5;
       }
 
       curY = Math.max(ly, ry) + 4;
       drawRule(curY, 0.6);
-      curY += 8;
+      curY += 7;
 
       // ─────────────────────────────────────────────────────────────────
-      // 3. BILL TO / SHIP TO + CUSTOMER TYPE
+      // 3. BILL TO / SHIP TO + CUSTOMER TYPE (11-12pt)
       // ─────────────────────────────────────────────────────────────────
       const addr = invoice.shippingAddress;
       const streetFull = [addr?.street, addr?.apartment].filter(Boolean).join(', ');
       const cityStateParts = [addr?.city, addr?.state].filter(Boolean).join(', ');
       const pinText = addr?.pincode ? ` - ${addr.pincode}` : '';
       const addrCityPin = cityStateParts || pinText ? `${cityStateParts}${pinText}, India` : '-';
-      const billLeftW = contentWidth * 0.62;
-      const billRightX = leftMargin + billLeftW + 12;
+      const billLeftW = contentWidth * 0.66;
+      const billRightX = leftMargin + billLeftW + 10;
       const billRightW = rightMargin - billRightX;
 
       let bty = curY;
-      doc.font('AppBold').fontSize(8).fillColor(black).text('Bill to / Ship to:', leftMargin, bty);
-      bty += 11;
+      doc.font('AppBold').fontSize(11).fillColor(black).text('Bill to / Ship to:', leftMargin, bty);
+      bty += 14.5;
 
       const buyerDisplayName = invoice.customer?.name || addr?.fullName || '-';
-      drawUnicodeText(doc, buyerDisplayName, leftMargin, bty, { width: billLeftW, fontSize: 9, bold: true, color: black });
-      bty += measureUnicodeHeight(doc, buyerDisplayName, 9, billLeftW, true) + 2;
+      drawUnicodeText(doc, buyerDisplayName, leftMargin, bty, { width: billLeftW, fontSize: 12, bold: true, color: black });
+      bty += measureUnicodeHeight(doc, buyerDisplayName, 12, billLeftW, true) + 2;
 
       if (streetFull) {
-        drawUnicodeText(doc, streetFull, leftMargin, bty, { width: billLeftW, fontSize: 8, color: darkGray });
-        bty += measureUnicodeHeight(doc, streetFull, 8, billLeftW, false) + 1;
+        drawUnicodeText(doc, streetFull, leftMargin, bty, { width: billLeftW, fontSize: 11, color: darkGray });
+        bty += measureUnicodeHeight(doc, streetFull, 11, billLeftW, false) + 1.5;
       }
-      drawUnicodeText(doc, addrCityPin, leftMargin, bty, { width: billLeftW, fontSize: 8, color: darkGray });
-      bty += measureUnicodeHeight(doc, addrCityPin, 8, billLeftW, false) + 1;
+      drawUnicodeText(doc, addrCityPin, leftMargin, bty, { width: billLeftW, fontSize: 11, color: darkGray });
+      bty += measureUnicodeHeight(doc, addrCityPin, 11, billLeftW, false) + 1.5;
 
       const buyerPhone = addr?.phone || invoice.customer?.phone || '-';
-      doc.font('AppRegular').fontSize(8).fillColor(darkGray).text(`Phone: ${buyerPhone}`, leftMargin, bty, { width: billLeftW });
-      bty += 11;
+      doc.font('AppRegular').fontSize(11).fillColor(darkGray).text(`Phone: `, leftMargin, bty, { continued: true });
+      doc.font('AppBold').fontSize(11).fillColor(black).text(buyerPhone);
+      bty += 14.5;
 
       const custTypeText = invoice.buyerGstin ? 'Registered' : 'Unregistered';
-      doc.font('AppRegular').fontSize(8).fillColor(darkGray).text('Customer Type: ', billRightX, curY + 12, {
-        width: billRightW,
-        continued: true,
-      });
-      doc.font('AppBold').fillColor(black).text(custTypeText);
+      doc.font('AppRegular').fontSize(11).fillColor(darkGray).text('Customer Type:', billRightX, curY + 14, { width: billRightW, align: 'right' });
+      doc.font('AppBold').fontSize(11).fillColor(black).text(custTypeText, billRightX, curY + 28, { width: billRightW, align: 'right' });
       if (invoice.buyerGstin) {
-        doc.font('AppRegular').fontSize(8).fillColor(darkGray).text(`Buyer GSTIN: ${invoice.buyerGstin}`, billRightX, curY + 24, {
+        doc.font('AppRegular').fontSize(10).fillColor(darkGray).text(`GSTIN: ${invoice.buyerGstin}`, billRightX, curY + 44, {
           width: billRightW,
+          align: 'right',
         });
       }
 
-      curY = Math.max(bty, curY + 34) + 6;
+      curY = Math.max(bty, curY + (invoice.buyerGstin ? 58 : 44)) + 5;
+      drawRule(curY, 0.6);
+      curY += 7;
 
       // ─────────────────────────────────────────────────────────────────
-      // 4. BILL FROM & SHIP FROM + SELLER GSTIN
+      // 4. BILL FROM & SHIP FROM + SELLER GSTIN (11-11.5pt)
       // ─────────────────────────────────────────────────────────────────
       const sellerAddrFull = [seller.addressLine1, seller.addressLine2].filter(Boolean).join(', ') || '-';
       const drawSellerCol = (heading: string, x: number, yStart: number, width: number): number => {
         let y = yStart;
-        doc.font('AppBold').fontSize(8).fillColor(black).text(heading, x, y, { width });
-        y += 11;
-        drawUnicodeText(doc, sellerName, x, y, { width, fontSize: 8.5, bold: true, color: black });
-        y += measureUnicodeHeight(doc, sellerName, 8.5, width, true) + 1;
-        drawUnicodeText(doc, sellerAddrFull, x, y, { width, fontSize: 7.8, color: darkGray });
-        y += measureUnicodeHeight(doc, sellerAddrFull, 7.8, width, false) + 2;
+        doc.font('AppBold').fontSize(11).fillColor(black).text(heading, x, y, { width });
+        y += 14;
+        drawUnicodeText(doc, sellerName, x, y, { width, fontSize: 11.5, bold: true, color: black });
+        y += measureUnicodeHeight(doc, sellerName, 11.5, width, true) + 1.5;
+        drawUnicodeText(doc, sellerAddrFull, x, y, { width, fontSize: 10.5, color: darkGray });
+        y += measureUnicodeHeight(doc, sellerAddrFull, 10.5, width, false) + 2;
         return y;
       };
 
@@ -199,27 +206,28 @@ export async function generateInvoicePdfBuffer(invoice: Invoice): Promise<Buffer
       const sfRightBottom = drawSellerCol('Ship From:', rightMetaX, curY, halfW);
       curY = Math.max(sfLeftBottom, sfRightBottom) + 3;
 
-      doc.font('AppBold').fontSize(8).fillColor(black).text(
-        `GSTIN Number: ${seller.gstin?.trim() ? seller.gstin.trim() : '-'}${seller.stateCode ? `  |  State Code: ${seller.stateCode}` : ''}`,
+      doc.font('AppBold').fontSize(11).fillColor(black).text(
+        `Seller GSTIN: ${seller.gstin?.trim() ? seller.gstin.trim() : '-'}${seller.stateCode ? `  |  State Code: ${seller.stateCode}` : ''}`,
         leftMargin,
         curY
       );
-      curY += 13;
+      curY += 16;
 
       // ─────────────────────────────────────────────────────────────────
-      // 5. 10-COLUMN RULED GST LINE-ITEMS TABLE (multi-page aware)
+      // 5. 10-COLUMN RULED GST TABLE (10.5pt, amounts in ₹ noted in header)
+      // Total width = 555.28 pt
       // ─────────────────────────────────────────────────────────────────
       const cols = [
-        { label: 'Qty', width: 24, align: 'center' as const },
-        { label: 'Gross\nAmount', width: 58, align: 'right' as const },
-        { label: 'Discount', width: 54, align: 'right' as const },
-        { label: 'Other\nCharges', width: 52, align: 'right' as const },
-        { label: 'Taxable\nAmount', width: 60, align: 'right' as const },
-        { label: 'CGST', width: 53, align: 'right' as const },
-        { label: 'SGST /\nUGST', width: 55, align: 'right' as const },
-        { label: 'IGST', width: 53, align: 'right' as const },
-        { label: 'Cess', width: 42, align: 'right' as const },
-        { label: 'Total\nAmount', width: 88.28, align: 'right' as const },
+        { label: 'Qty', width: 26, align: 'center' as const },
+        { label: 'Gross\n(₹)', width: 62, align: 'right' as const },
+        { label: 'Disc\n(₹)', width: 52, align: 'right' as const },
+        { label: 'Other\n(₹)', width: 46, align: 'right' as const },
+        { label: 'Taxable\n(₹)', width: 64, align: 'right' as const },
+        { label: 'CGST\n(₹)', width: 56, align: 'right' as const },
+        { label: 'SGST\n(₹)', width: 56, align: 'right' as const },
+        { label: 'IGST\n(₹)', width: 56, align: 'right' as const },
+        { label: 'Cess\n(₹)', width: 42, align: 'right' as const },
+        { label: 'Total\n(₹)', width: 95.28, align: 'right' as const },
       ];
       const colXs: number[] = [];
       {
@@ -231,24 +239,24 @@ export async function generateInvoicePdfBuffer(invoice: Invoice): Promise<Buffer
       }
 
       const drawTableHeader = (y: number): number => {
-        drawRule(y, 0.8, black);
-        doc.font('AppBold').fontSize(7.2).fillColor(black);
+        drawRule(y, 1, black);
+        doc.font('AppBold').fontSize(10.5).fillColor(black);
         cols.forEach((c, idx) => {
           doc.text(c.label, colXs[idx] + 1, y + 4, {
             width: c.width - 2,
             align: c.align,
-            lineGap: 1,
+            lineGap: 0.5,
           });
         });
-        const nextY = y + 25;
-        drawRule(nextY, 0.8, black);
+        const nextY = y + 32;
+        drawRule(nextY, 1, black);
         return nextY + 5;
       };
 
       curY = drawTableHeader(curY);
 
-      const drawNumericCells = (y: number, values: string[], bold = false) => {
-        doc.font(bold ? 'AppBold' : 'AppRegular').fontSize(7.4).fillColor(black);
+      const drawNumericCells = (y: number, values: string[], bold = false, size = 10.5) => {
+        doc.font(bold ? 'AppBold' : 'AppRegular').fontSize(size).fillColor(black);
         values.forEach((val, idx) => {
           doc.text(val, colXs[idx] + 1, y, {
             width: cols[idx].width - 2,
@@ -259,7 +267,7 @@ export async function generateInvoicePdfBuffer(invoice: Invoice): Promise<Buffer
       };
 
       const isIntra = invoice.transactionType === 'Intra-State';
-      const maxTableY = pageHeight - 48;
+      const maxTableY = pageHeight - 40;
 
       for (let i = 0; i < invoice.items.length; i++) {
         const it = invoice.items[i];
@@ -268,82 +276,79 @@ export async function generateInvoicePdfBuffer(invoice: Invoice): Promise<Buffer
           ? `${(it.taxRatePercent / 2).toFixed(1)}% CGST + ${(it.taxRatePercent / 2).toFixed(1)}% SGST`
           : `${it.taxRatePercent.toFixed(1)}% IGST`;
         const hsnLabel = it.hsnCode?.trim() ? it.hsnCode.trim() : '-';
-        const metaLine = `HSN: ${hsnLabel}, ${taxSplitDesc}`;
+        const metaLine = `HSN: ${hsnLabel}  |  ${taxSplitDesc}`;
 
-        const titleH = measureUnicodeHeight(doc, titleLine, 7.8, contentWidth, true);
-        const rowH = titleH + 11 + 14 + 6;
+        const titleH = measureUnicodeHeight(doc, titleLine, 11, contentWidth, true);
+        const rowH = titleH + 14 + 16 + 7;
 
         if (curY + rowH > maxTableY) {
           doc.addPage();
-          curY = drawTableHeader(28);
+          curY = drawTableHeader(20);
         }
 
         drawUnicodeText(doc, titleLine, leftMargin, curY, {
           width: contentWidth,
-          fontSize: 7.8,
+          fontSize: 11,
           bold: true,
           color: black,
         });
-        curY += titleH + 1;
+        curY += titleH + 1.5;
 
-        doc.font('AppRegular').fontSize(7.3).fillColor(darkGray).text(metaLine, leftMargin, curY, {
+        doc.font('AppRegular').fontSize(10).fillColor(darkGray).text(metaLine, leftMargin, curY, {
           width: contentWidth,
         });
-        curY += 11;
+        curY += 14;
 
         drawNumericCells(curY, [
           String(it.quantity),
-          formatRs(it.grossAmount),
-          formatRs(it.discountAmount),
-          formatRs(it.otherCharges),
-          formatRs(it.taxableAmount),
-          formatRs(it.cgstAmount),
-          formatRs(it.sgstAmount),
-          formatRs(it.igstAmount),
-          formatRs(it.cessAmount),
-          formatRs(it.lineTotal),
-        ]);
-        curY += 13;
-        drawRule(curY, 0.4, faintRule);
-        curY += 4;
+          fmtCell(it.grossAmount),
+          fmtCell(it.discountAmount),
+          fmtCell(it.otherCharges),
+          fmtCell(it.taxableAmount),
+          fmtCell(it.cgstAmount),
+          fmtCell(it.sgstAmount),
+          fmtCell(it.igstAmount),
+          fmtCell(it.cessAmount),
+          fmtCell(it.lineTotal),
+        ], false, 10.5);
+        curY += 15;
+        drawRule(curY, 0.5, faintRule);
+        curY += 5;
       }
 
       // Shipping Charges Row (if present)
       const shipRow = invoice.shippingChargesRow;
       if (shipRow && shipRow.totalAmount > 0) {
-        if (curY + 28 > maxTableY) {
+        if (curY + 34 > maxTableY) {
           doc.addPage();
-          curY = drawTableHeader(28);
+          curY = drawTableHeader(20);
         }
-        doc.font('AppBold').fontSize(7.6).fillColor(black).text('Shipping Charges', leftMargin, curY);
-        curY += 11;
+        doc.font('AppBold').fontSize(11).fillColor(black).text('Shipping Charges', leftMargin, curY);
+        curY += 14;
         drawNumericCells(curY, [
           '1',
-          formatRs(shipRow.grossAmount),
-          formatRs(shipRow.discountAmount),
-          formatRs(shipRow.otherCharges),
-          formatRs(shipRow.taxableAmount),
-          formatRs(shipRow.cgstAmount),
-          formatRs(shipRow.sgstAmount),
-          formatRs(shipRow.igstAmount),
-          formatRs(shipRow.cessAmount),
-          formatRs(shipRow.totalAmount),
-        ]);
-        curY += 13;
-        drawRule(curY, 0.4, faintRule);
-        curY += 4;
+          fmtCell(shipRow.grossAmount),
+          fmtCell(shipRow.discountAmount),
+          fmtCell(shipRow.otherCharges),
+          fmtCell(shipRow.taxableAmount),
+          fmtCell(shipRow.cgstAmount),
+          fmtCell(shipRow.sgstAmount),
+          fmtCell(shipRow.igstAmount),
+          fmtCell(shipRow.cessAmount),
+          fmtCell(shipRow.totalAmount),
+        ], false, 10.5);
+        curY += 15;
+        drawRule(curY, 0.5, faintRule);
+        curY += 5;
       }
 
-      // Ensure TOTAL + Amount in words + Signature/QR + Footer fit cleanly on the last page
-      const footerBlockNeeded = 215;
-      if (curY + footerBlockNeeded > pageHeight - 28) {
+      // Keep TOTAL + Grand Total bar + Amount in Words + Signatory/QR + Footer together
+      const footerBlockNeeded = 235;
+      if (curY + footerBlockNeeded > pageHeight - 20) {
         doc.addPage();
-        curY = 28;
+        curY = 20;
       }
 
-      // TOTAL ROW
-      drawRule(curY, 0.8, black);
-      curY += 4;
       const sumCol = (getter: (it: (typeof invoice.items)[number]) => number, extra = 0) =>
         Math.round((invoice.items.reduce((acc, it) => acc + getter(it), 0) + extra) * 100) / 100;
 
@@ -354,94 +359,112 @@ export async function generateInvoicePdfBuffer(invoice: Invoice): Promise<Buffer
       const shipSgst = shipRow?.sgstAmount || 0;
       const shipIgst = shipRow?.igstAmount || 0;
       const shipTotal = shipRow?.totalAmount || 0;
+      const grandTotalVal = invoice.total || sumCol((it) => it.lineTotal, shipTotal);
 
-      doc.font('AppBold').fontSize(7.8).fillColor(black).text('TOTAL', leftMargin, curY);
+      // Column subtotal row (10.5pt bold)
+      drawRule(curY, 0.9, black);
+      curY += 5;
       drawNumericCells(
         curY,
         [
-          '',
-          formatRs(sumCol((it) => it.grossAmount, shipGross)),
-          formatRs(sumCol((it) => it.discountAmount)),
-          formatRs(sumCol((it) => it.otherCharges, shipOther)),
-          formatRs(sumCol((it) => it.taxableAmount, shipTaxable)),
-          formatRs(sumCol((it) => it.cgstAmount, shipCgst)),
-          formatRs(sumCol((it) => it.sgstAmount, shipSgst)),
-          formatRs(sumCol((it) => it.igstAmount, shipIgst)),
-          formatRs(sumCol((it) => it.cessAmount)),
-          formatRs(invoice.total || sumCol((it) => it.lineTotal, shipTotal)),
+          String(invoice.items.reduce((a, it) => a + (Number(it.quantity) || 0), 0)),
+          fmtCell(sumCol((it) => it.grossAmount, shipGross)),
+          fmtCell(sumCol((it) => it.discountAmount)),
+          fmtCell(sumCol((it) => it.otherCharges, shipOther)),
+          fmtCell(sumCol((it) => it.taxableAmount, shipTaxable)),
+          fmtCell(sumCol((it) => it.cgstAmount, shipCgst)),
+          fmtCell(sumCol((it) => it.sgstAmount, shipSgst)),
+          fmtCell(sumCol((it) => it.igstAmount, shipIgst)),
+          fmtCell(sumCol((it) => it.cessAmount)),
+          fmtCell(grandTotalVal),
         ],
-        true
+        true,
+        10.5
       );
-      curY += 14;
-      drawRule(curY, 0.9, black);
+      curY += 16;
+      drawRule(curY, 1.0, black);
       curY += 7;
 
-      const wordsText = `Amount in Words: ${invoice.amountInWords || numberToIndianRupeesWords(invoice.total || 0)}`;
-      doc.font('AppBold').fontSize(8).fillColor(black).text(wordsText, leftMargin, curY, {
+      // Dedicated Grand Total Banner (13.5pt bold)
+      doc.rect(leftMargin, curY, contentWidth, 24).fill('#F4F4F4');
+      doc.strokeColor(black).lineWidth(0.8).rect(leftMargin, curY, contentWidth, 24).stroke();
+      doc.font('AppBold').fontSize(13.5).fillColor(black).text('GRAND TOTAL', leftMargin + 8, curY + 4.5, {
+        width: contentWidth * 0.5,
+        align: 'left',
+      });
+      doc.font('AppBold').fontSize(13.5).fillColor(black).text(formatRs(grandTotalVal), leftMargin, curY + 4.5, {
+        width: contentWidth - 8,
+        align: 'right',
+      });
+      curY += 32;
+
+      // Amount in Words (11pt bold)
+      const wordsText = `Amount in Words: ${invoice.amountInWords || numberToIndianRupeesWords(grandTotalVal)}`;
+      doc.font('AppBold').fontSize(11).fillColor(black).text(wordsText, leftMargin, curY, {
         width: contentWidth,
       });
-      curY += doc.heightOfString(wordsText, { width: contentWidth }) + 10;
+      curY += doc.heightOfString(wordsText, { width: contentWidth }) + 12;
 
       // ─────────────────────────────────────────────────────────────────
       // 6. AUTHORIZED SIGNATORY + QR CODE
       // ─────────────────────────────────────────────────────────────────
-      const qrSize = 72;
+      const qrSize = 76;
       const sigBlockTop = curY;
 
       drawUnicodeText(doc, sellerName.toUpperCase(), leftMargin, sigBlockTop, {
         width: contentWidth - qrSize - 16,
-        fontSize: 9,
+        fontSize: 11,
         bold: true,
         color: black,
       });
       if (sigAsset) {
         try {
-          doc.image(sigAsset, leftMargin, sigBlockTop + 14, { fit: [120, 38] });
+          doc.image(sigAsset, leftMargin, sigBlockTop + 16, { fit: [130, 40] });
         } catch {
           // Leave clean blank space if signature fails to decode
         }
       }
-      doc.font('AppRegular').fontSize(8).fillColor(darkGray).text('Authorized Signatory', leftMargin, sigBlockTop + 58);
+      doc.font('AppRegular').fontSize(10).fillColor(darkGray).text('Authorized Signatory', leftMargin, sigBlockTop + 61);
 
       doc.image(qrPng, rightMargin - qrSize, sigBlockTop, { width: qrSize, height: qrSize });
 
       curY = sigBlockTop + qrSize + 10;
-      drawRule(curY, 0.6, ruleColor);
+      drawRule(curY, 0.7, ruleColor);
       curY += 8;
 
       // ─────────────────────────────────────────────────────────────────
-      // 7. REG ADDRESS + CUSTOMER CARE FOOTER + SMALL LOGO
+      // 7. REG ADDRESS + CUSTOMER CARE FOOTER (9.5pt) + LOGO
       // ─────────────────────────────────────────────────────────────────
       const regText = `Reg Address: ${sellerName}, ${sellerAddrFull}`;
       drawUnicodeText(doc, regText, leftMargin, curY, {
         width: contentWidth,
-        fontSize: 7.5,
+        fontSize: 9.5,
         bold: true,
         color: black,
       });
-      curY += measureUnicodeHeight(doc, regText, 7.5, contentWidth, true) + 8;
+      curY += measureUnicodeHeight(doc, regText, 9.5, contentWidth, true) + 6;
 
       const supportPhoneText = seller.supportPhone || BRAND_CONFIG.store.phone || '-';
-      const careWidth = contentWidth - 60;
+      const careWidth = contentWidth - 58;
       doc
         .font('AppRegular')
-        .fontSize(7.5)
+        .fontSize(9.5)
         .fillColor(darkGray)
         .text(
-          `This is a computer-generated invoice. If you have any questions, call customer care at ${supportPhoneText} or use the Contact Us section on our website/app.`,
+          `This is a computer-generated invoice. For assistance, call customer care at ${supportPhoneText} or use the Contact Us section on our website/app.`,
           leftMargin,
-          curY + 2,
+          curY,
           { width: careWidth }
         );
 
       if (logoAsset) {
         try {
-          doc.image(logoAsset, rightMargin - 42, curY - 2, { fit: [40, 34] });
+          doc.image(logoAsset, rightMargin - 44, curY - 4, { fit: [42, 36] });
         } catch {
-          doc.font('AppBold').fontSize(8).fillColor(black).text(seller.tradeName || 'Stitchwell Lane', rightMargin - 80, curY + 6, { width: 80, align: 'right' });
+          doc.font('AppBold').fontSize(9.5).fillColor(black).text(seller.tradeName || 'Stitchwell Lane', rightMargin - 86, curY + 4, { width: 86, align: 'right' });
         }
       } else {
-        doc.font('AppBold').fontSize(8).fillColor(black).text(seller.tradeName || 'Stitchwell Lane', rightMargin - 80, curY + 6, { width: 80, align: 'right' });
+        doc.font('AppBold').fontSize(9.5).fillColor(black).text(seller.tradeName || 'Stitchwell Lane', rightMargin - 86, curY + 4, { width: 86, align: 'right' });
       }
 
       doc.end();

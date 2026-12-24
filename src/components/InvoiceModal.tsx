@@ -246,7 +246,7 @@ export const InvoiceModal: React.FC<InvoiceModalProps> = ({
             const totalCess = invoice.items.reduce((s, it) => s + Number(it.cessAmount || 0), 0) + (showShippingRow ? shipRow.cessAmount : 0);
 
             return (
-              <div className="bg-white text-black font-sans text-[11px] leading-snug space-y-3 border border-neutral-300 p-4 sm:p-6 print:border-0 print:p-0">
+              <div className="invoice-print-sheet bg-white text-black font-sans text-[11pt] leading-snug space-y-3 border border-neutral-300 p-4 sm:p-6 print:border-0 print:p-0">
                 {/* Missing GSTIN warning for admin only */}
                 {adminToken && !seller.gstin?.trim() && (
                   <div className="bg-amber-50 border border-amber-300 text-amber-900 px-3 py-2 text-[11px] print:hidden">
@@ -257,8 +257,8 @@ export const InvoiceModal: React.FC<InvoiceModalProps> = ({
                 {/* 1. Title + Code128 Barcode */}
                 <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-3 pb-3 border-b border-black">
                   <div>
-                    <h2 className="text-xl font-bold text-black tracking-tight">Tax Invoice</h2>
-                    <p className="text-[10px] text-neutral-700 mt-0.5">
+                    <h2 className="text-[24pt] font-bold text-black tracking-tight leading-tight">Tax Invoice</h2>
+                    <p className="text-[10.5pt] text-neutral-800 mt-0.5">
                       {invoice.paymentMethod === 'cod'
                         ? `COD · ${invoice.paymentStatus === 'paid' ? 'Paid' : `Collect ${formatRs(invoice.outstandingAmount)}`}`
                         : `Prepaid (${invoice.paymentStatus === 'paid' ? 'Paid' : invoice.paymentStatus})`}
@@ -300,7 +300,7 @@ export const InvoiceModal: React.FC<InvoiceModalProps> = ({
                 <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 pb-2.5 border-b border-neutral-400">
                   <div className="sm:col-span-2 space-y-0.5">
                     <p className="font-bold text-black">Bill to / Ship to:</p>
-                    <p className="font-semibold text-black">{invoice.customer.name}</p>
+                    <p className="font-bold text-[12pt] text-black">{invoice.customer.name}</p>
                     <p className="text-neutral-900">
                       {[
                         invoice.shippingAddress.street,
@@ -356,7 +356,7 @@ export const InvoiceModal: React.FC<InvoiceModalProps> = ({
 
                 {/* 5. Line-items GST Table */}
                 <div className="overflow-x-auto">
-                  <table className="w-full border-collapse text-[10.5px] text-black">
+                  <table className="w-full border-collapse text-[10.5pt] text-black">
                     <thead>
                       <tr className="border-y border-black bg-neutral-100 text-left">
                         <th className="py-1.5 px-1.5 font-bold">Qty</th>
@@ -382,10 +382,10 @@ export const InvoiceModal: React.FC<InvoiceModalProps> = ({
                           <React.Fragment key={idx}>
                             <tr>
                               <td colSpan={10} className="pt-2 pb-0.5 px-1.5 text-black">
-                                <div className="font-semibold">
+                                <div className="font-bold text-[11pt]">
                                   {item.sku} ({[item.color, item.size].filter(Boolean).join(', ')}) - {item.productName}
                                 </div>
-                                <div className="text-[10px] text-neutral-700">
+                                <div className="text-[10pt] text-neutral-700">
                                   HSN: {item.hsnCode || '-'}, {taxDesc}
                                 </div>
                               </td>
@@ -444,8 +444,13 @@ export const InvoiceModal: React.FC<InvoiceModalProps> = ({
                   </table>
                 </div>
 
+                <div className="flex items-center justify-between px-3 py-2 bg-neutral-100 border border-black text-[13.5pt] font-bold text-black">
+                  <span>GRAND TOTAL</span>
+                  <span className="tabular-nums">{formatRs(invoice.total)}</span>
+                </div>
+
                 {invoice.amountInWords && (
-                  <p className="text-[11px] font-semibold text-black pt-1">
+                  <p className="text-[11pt] font-semibold text-black pt-1">
                     Amount in Words: <span className="font-normal">{invoice.amountInWords}</span>
                   </p>
                 )}
@@ -483,7 +488,7 @@ export const InvoiceModal: React.FC<InvoiceModalProps> = ({
                 </div>
 
                 {/* 7. Reg Address + Customer Care Footer & Logo */}
-                <div className="pt-3 border-t border-black space-y-2 text-[10px] text-neutral-800">
+                <div className="pt-3 border-t border-black space-y-2 text-[9.5pt] text-neutral-800">
                   <p>
                     <span className="font-bold text-black">Reg Address:</span>{' '}
                     {seller.legalName || seller.tradeName}, {seller.addressLine1}, {seller.addressLine2}

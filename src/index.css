@@ -43,3 +43,27 @@
 ::-webkit-scrollbar-thumb:hover {
   background: #B8B0A0;
 }
+
+/* Exact A4 Portrait print styling (100% scale, no unwanted browser chrome) */
+@page {
+  size: A4 portrait;
+  margin: 10mm;
+}
+
+@media print {
+  html, body {
+    background: #FFFFFF !important;
+    color: #000000 !important;
+    -webkit-print-color-adjust: exact;
+    print-color-adjust: exact;
+  }
+
+  .invoice-print-sheet {
+    width: 100% !important;
+    font-size: 11pt !important;
+    color: #000000 !important;
+    background: #FFFFFF !important;
+    border: 0 !important;
+    padding: 0 !important;
+  }
+}
